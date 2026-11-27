@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-serif: var(--font-amiri), "Amiri", "Traditional Arabic", Georgia, serif;
+  --font-mono: var(--font-ibm-mono), "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #f8f9f7;
+    color: #18231f;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, sans-serif;
+    background-color: #f8f9f7;
+    color: #18231f;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-arabic-book {
+  font-family: var(--font-amiri), "Amiri", "Traditional Arabic", serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}

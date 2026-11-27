@@ -1,0 +1,34 @@
+{
+  "name": "modaqiq",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "clean": "next clean"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "@types/diff": "^7.0.2",
+    "autoprefixer": "^10.4.21",
+    "diff": "^9.0.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.553.0",
+    "next": "^15.4.9",
+    "postcss": "^8.5.33",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.1.11",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "9.39.1",
+    "eslint-config-next": "16.0.8",
+    "tailwindcss": "4.1.11",
+    "typescript": "5.9.3"
+  }
+}

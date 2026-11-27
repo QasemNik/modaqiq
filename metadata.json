@@ -1,0 +1,8 @@
+{
+  "name": "المُحرِّر التراثي",
+  "description": "منصة متخصّصة للتدقيق اللغوي وتحرير مستندات Word العربية، وتوثيق الآيات القرآنية والأحاديث مع حفظ التنسيق وتعقّب التغييرات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

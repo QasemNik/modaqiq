@@ -1,0 +1,97 @@
+# .agent — AI Engineering Constitution for «مدقّق» (Modaqiq)
+
+> Keep this file synchronized with `AGENTS.md`. Any AI coding assistant or contributor modifying this repository MUST read and obey every section below.
+
+## 1. Project Identity & Language Rules
+- **Repository**: `https://github.com/QasemNik/mudaqiq`
+- **Product Name**: «مدقّق» (Modaqiq) — Arabic scholarly/Islamic Word (`.docx`) editorial & proofreading studio.
+- **UI Language & Direction**: Strictly Arabic (`lang="ar"`, `dir="rtl"`). Never introduce English copy in the user interface unless naming a technical standard or identifier (e.g., `Lotus Linotype`, `Track Changes`, `.docx`, `JSON`, `RegExp`, `.env`, `GapGPT`, `Ollama`).
+- **Official Stylebook Reference**: `/public/docs/editorial-stylebook.pdf` («إرشادات وقواعد العمل» — November 2020, 13 pages).
+
+## 2. Strict Dependency & Package Hygiene Policy (NON-NEGOTIABLE)
+- **Zero Deprecated or Vulnerable Packages**: NEVER install, re-introduce, or keep deprecated, unmaintained, unused, or security-vulnerable npm packages.
+- **Minimal Dependency Footprint**: Only keep packages actively imported in production code or required by Next.js/Tailwind/ESLint builds. Do NOT add heavy UI/animation/utility libraries when native TypeScript, React, or Tailwind CSS suffices (e.g., `motion`, `clsx`, `tailwind-merge`, `class-variance-authority`, `firebase-tools`, `@tailwindcss/typography` were intentionally removed — do not re-add them).
+- **Mandatory Audit on Every Dependency Change**: Run `bun audit` (or `npm audit`) and verify `npm run lint` + `npm run build` after any `package.json` update. Never suppress TypeScript errors (`@ts-ignore`, `@ts-nocheck`) or leave dead code, unused states, or debug `console.log` statements.
+
+## 3. Tech Stack & Hybrid AI Architecture
+- **Framework**: Next.js 15+ (App Router), React 19, TypeScript (strict), Tailwind CSS v4 (`@import "tailwindcss";` in `app/globals.css`), ESLint v9 flat config (`eslint.config.mjs`).
+- **Icons**: `lucide-react` only (no custom hand-drawn SVGs).
+- **DOCX Engine**: Browser-local OpenXML manipulation via `jszip` + `diff` (preserves original `.docx` styles, footnotes, headers, margins; writes native Word `<w:ins>` / `<w:del>` Track Changes; optionally enforces `Lotus Linotype` 14pt and appends the Page-12 `جدول المصادر` table).
+- **Stage 1 — 100% Offline Deterministic Engine** (`/lib/rule-engine.ts` + `/lib/default-rules.ts`): Pre-compiles active rules once per pass (`compileEditorialRules`) and executes locally in the browser in milliseconds, even on 500-page books.
+- **Stage 2 — Optional Dual-Provider Server-Side AI Engine** (`/lib/ai-provider.ts` + `/app/api/proofread/route.ts` + `/app/api/ai-config/route.ts`):
+  - **OpenAI-Compatible** (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` — supports GapGPT `https://api.gapgpt.ir/v1`, OpenRouter, or 100% offline local Ollama `http://localhost:11434/v1`).
+  - **Google Gemini Direct** (`@google/genai` via `GEMINI_API_KEY` and optional `GEMINI_MODEL`). Supports both Gemini 2.5 (`thinkingBudget`) and Gemini 3/4 (`thinkingLevel`) automatically via `buildGeminiThinkingConfig()`.
+  - **Simultaneous Operation & Automatic Fallback**: Both providers may be configured in `.env` at once. Users can switch between them in «إعدادات المحرّك» via an allowlisted enum (`'auto' | 'openai_compatible' | 'gemini'`) and enable automatic fallback if the selected provider fails or hits quota limits (`429`).
+
+## 4. Modular Folder & Component Map
+- `app/`
+  - `layout.tsx` — Root RTL Arabic layout (`Amiri` + `IBM Plex Sans Arabic`).
+  - `page.tsx` — Entry Server Component rendering `<EditorialApp />`.
+  - `api/proofread/route.ts` — Server-side AI proofreading & single-paragraph Nahw/Sarf/style endpoint.
+  - `api/ai-config/route.ts` — Safe read-only server AI readiness status & per-provider live ping endpoint.
+- `components/`
+  - `EditorialApp.tsx` — Root state orchestrator (document, edits, rules store, preferences store, toast timer, upload/export).
+  - `SidebarNav.tsx` & `TopBar.tsx` — RTL shell navigation and header actions.
+  - `DocumentWorkbench.tsx` — Editor orchestrator composing:
+    - `workbench/WorkbenchZeroState.tsx` — Upload dropzone & sample launcher.
+    - `workbench/ComplianceChecklistPanel.tsx` — Automated PDF compliance audit drawer.
+    - `workbench/ParagraphCard.tsx` — `React.memo` paragraph viewer/editor + per-paragraph AI improvement panel.
+    - `workbench/EditsInspectorPanel.tsx` — Categorized edit review sidebar (accept/reject single or bulk).
+  - `DiffComparisonView.tsx` — Word-level side-by-side & inline comparison with memoized `DiffParagraphCard`.
+  - `RulesManagerView.tsx` — Rules & stylebook hub composing:
+    - `rules/RulePlaygroundPanel.tsx` — Live text & footnote rule tester.
+    - `rules/SourcesTablePanel.tsx` — Mandatory Page-12 `جدول المصادر` manager.
+    - `rules/StylebookReferencePanel.tsx` — PDF pages 4–13 summary, certified libraries, and 1st–15th century Shia Hadith chronology.
+  - `EngineSettingsView.tsx` — Offline/hybrid mode switcher, dual-provider selector, automatic fallback toggle, per-provider connection tests, and `.env` templates.
+- `lib/`
+  - `types.ts` — Shared TypeScript domain contracts.
+  - `default-rules.ts` — Official PDF stylebook rules + `useSyncExternalStore` localStorage store.
+  - `engine-preferences.ts` — Engine mode, depth, provider, and fallback store (`useSyncExternalStore`).
+  - `rule-engine.ts` — Pre-compiled regex rule runner, ReDoS validator, JSON rule sanitizer, source extractor, and edit recomputer.
+  - `docx-engine.ts` — OpenXML `.docx` parser, Track Changes writer, Sources Table generator, and sample `.docx` builder.
+  - `compliance-audit.ts` — Automated checklist auditing document compliance against PDF pages 4–13.
+  - `stylebook-data.ts` — Certified resources (p. 11) and Shia Hadith century chronology (p. 13).
+  - `report-export.ts` — Printable HTML audit report + Sources Table exporter (HTML-escaped).
+  - `ai-provider.ts` — Server-only multi-provider AI router (OpenAI-Compatible + Google Gemini + Fallback).
+
+## 5. Non-Negotiable Arabic Stylebook Invariants (PDF Pages 4–13)
+Never alter or weaken these rules:
+1. **Salawat & Salam Abbreviations (p. 7)**:
+   - Prophet Muhammad: `(ص)` (never expand to long form).
+   - Singular masculine Imam/Prophet: `(ع)`.
+   - Feminine singular: `(عليها السلام)`.
+   - Dual: `(عليهما السلام)`.
+   - Plural (e.g., الأئمة): `(عليهم السلام)` — `الأئمة (ع)` is an error and must become `الأئمة (عليهم السلام)`.
+2. **Quranic Verses (p. 4)**: Always enclosed in ornate parentheses `﴿ ﴾`; multiple verses separated by `(*)`. Never modify or rephrase Quranic text in AI stylistic improvements.
+3. **Ma'soom vs. Narrator Speech (pp. 8–9)**:
+   - Ma'soom speech (Prophet/Imam): vocalized (with Harakat) and enclosed in guillemets `« »`. Never rephrase in AI stylistic improvements.
+   - Narrator speech: unvocalized and without `« »`.
+4. **Footnotes (pp. 5–6, 10)**:
+   - Every footnote must end with a period `.`.
+   - Single-volume books (e.g., الأمالي للصدوق) must strip `ج١` added by Noor software.
+   - Ambiguous titles (الأمالي، الغيبة، النوادر) must include the author name.
+5. **Formatting & Sources Table (pp. 4, 12)**:
+   - Official font: `Lotus Linotype` 14pt (enforced optionally on export while preserving all other paragraph styles).
+   - Mandatory `جدول المصادر` (Book Title + Source/Edition) extracted from footnotes and appendable directly into the exported `.docx`.
+
+## 6. Performance & Clean Code Standards
+- **Pre-compile Regexes**: Always use `compileEditorialRules()` before looping over document paragraphs; never construct `new RegExp()` inside a per-paragraph inner loop.
+- **Avoid O(N*M) Lookups**: Pre-index edits by `paragraphId` using `Map` before rendering lists or running bulk updates.
+- **Memoize Heavy Cards**: Keep `ParagraphCard` and `DiffParagraphCard` wrapped in `React.memo` with primitive/stable props so editing one paragraph never re-renders a 500-page document.
+- **Single-Responsibility Modules**: Keep UI orchestrators thin and modular; place reusable domain logic strictly in `/lib/*` and focused sub-views in `/components/<domain>/*`.
+
+## 7. Security Requirements
+- **Zero Client Secrets**: Never prefix server secrets with `NEXT_PUBLIC_`. Never commit `.env` or `.env.local`. Never build UI inputs for API keys or arbitrary client-controlled AI base URLs; all credentials and endpoints live exclusively in server-side `.env` (documented in `.env.example`).
+- **SSRF Protection**: `lib/ai-provider.ts` blocks cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`, `metadata.goog`, `100.100.100.200`) and non-HTTP(S) schemes on `AI_BASE_URL` while intentionally permitting `localhost`/`127.0.0.1` for local Ollama deployments.
+- **ReDoS & Rule Import Defense**: All user-authored and imported JSON rules pass through `validateRulePattern()` and `sanitizeImportedRules()` (pattern length cap `<= 240`, flag allowlist `g`/`i`/`u`, nested quantifier rejection, JSON file size cap `<= 2 MB`).
+- **DOCX Zip-Bomb Defense**: Reject `.docx` uploads exceeding `MAX_DOCX_FILE_BYTES` (25 MB) before buffering, and cap decompressed OpenXML parts at `MAX_XML_STRING_LENGTH` (15M chars).
+- **Safe API Responses & XSS Prevention**: All `/api/*` routes return `Cache-Control: no-store, max-age=0` and `X-Content-Type-Options: nosniff`, validate request payload shapes/lengths strictly, avoid leaking internal stack traces, and never use `dangerouslySetInnerHTML`, `eval`, or `new Function`. Printable HTML reports escape all dynamic strings via `escapeHtml()`.
+
+## 8. Design System Constraints
+- **Palette**: Warm archival paper `#F8F9F7` canvas, crisp `#FFFFFF` cards, `1px` borders `#E1E5DF`, Deep Heritage Emerald `#0F5C4D` primary accent, Warm Ochre `#B45309` secondary highlight.
+- **Flat Single-Elevation Discipline**: No nested cards inside cards, no thick colored left/right accent borders, no decorative pulsing status dots, and no pill-badge spam for metadata (use typographic `·` separators and `tabular-nums`).
+
+## 9. Verification Checklist Before Any Commit or PR
+1. Run `npm run lint` and `npm run build` — both MUST exit `0` with zero errors/warnings.
+2. Run `bun audit` (or `npm audit`) after any dependency change — zero unused, deprecated, or vulnerable direct packages permitted.
+3. Verify `.env.example` stays synced whenever a new server environment variable is introduced, and confirm no `.env` or secret files are staged.
