@@ -1,13 +1,38 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { diffWordsWithSpace } from 'diff';
-import { Search, GitCompareArrows, Columns2, AlignJustify, FileText } from 'lucide-react';
-import { DocParagraph, EditorialDocument, EditorialEdit } from '@/lib/types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { diffArabicTokens } from '@/lib/docx-engine';
+import {
+  Search,
+  GitCompareArrows,
+  Columns2,
+  AlignJustify,
+  FileText,
+  Download,
+  FileCheck2,
+} from 'lucide-react';
+import {
+  DocParagraph,
+  EditorialDocument,
+  EditorialEdit,
+  ExportMode,
+} from '@/lib/types';
+
+const ARABIC_SEARCH_DIACRITICS_RE = /[\u064B-\u065F\u0670\u0640]/g;
+
+function normalizeArabicForDiffSearch(text: string): string {
+  return text
+    .replace(ARABIC_SEARCH_DIACRITICS_RE, '')
+    .replace(/ک/g, 'ك')
+    .replace(/ی/g, 'ي')
+    .toLowerCase();
+}
 
 interface DiffComparisonViewProps {
   document: EditorialDocument | null;
   edits: EditorialEdit[];
+  isExporting: boolean;
+  onExportDocx: (modeOverride?: ExportMode) => void;
   onGoToEditor: () => void;
 }
 
@@ -23,7 +48,7 @@ const DiffParagraphCard = React.memo(function DiffParagraphCard({
   viewMode,
 }: DiffParagraphCardProps) {
   const parts = useMemo(
-    () => diffWordsWithSpace(paragraph.rawText, paragraph.editedText),
+    () => diffArabicTokens(paragraph.rawText, paragraph.editedText),
     [paragraph.rawText, paragraph.editedText]
   );
 
@@ -35,7 +60,15 @@ const DiffParagraphCard = React.memo(function DiffParagraphCard({
         <div className="flex items-center gap-2 tabular-nums">
           <span className="font-medium text-[#18231F]">{paragraph.styleLabel}</span>
           <span aria-hidden="true">·</span>
-          <span>{paragraph.sourcePart === 'footnotes' ? 'حاشية' : 'متن المستند'}</span>
+          <span>
+            {paragraph.sourcePart === 'footnotes'
+              ? 'حاشية'
+              : paragraph.sourcePart === 'endnotes'
+                ? 'حاشية ختامية'
+                : paragraph.sourcePart === 'headers_footers'
+                  ? 'رأس / تذييل'
+                  : 'متن المستند'}
+          </span>
         </div>
         <div className="tabular-nums">
           {isUnchanged
@@ -123,19 +156,25 @@ const DiffParagraphCard = React.memo(function DiffParagraphCard({
   );
 });
 
+const INITIAL_DIFF_WINDOW = 60;
+const DIFF_WINDOW_STEP = 60;
+
 export default function DiffComparisonView({
   document,
   edits,
+  isExporting,
+  onExportDocx,
   onGoToEditor,
 }: DiffComparisonViewProps) {
   const [viewMode, setViewMode] = useState<'side_by_side' | 'unified'>('side_by_side');
   const [onlyModified, setOnlyModified] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   const acceptedCountByParagraph = useMemo(() => {
     const counts = new Map<string, number>();
     for (const e of edits) {
-      if (e.status === 'accepted') {
+      if (e.status === 'accepted' && !e.isVerified) {
         counts.set(e.paragraphId, (counts.get(e.paragraphId) ?? 0) + 1);
       }
     }
@@ -153,13 +192,54 @@ export default function DiffComparisonView({
 
   const filteredParagraphs = useMemo(() => {
     if (!document) return [];
-    const q = searchQuery.trim();
+    const normalizedQuery = normalizeArabicForDiffSearch(searchQuery.trim());
     return document.paragraphs.filter((p) => {
       if (onlyModified && p.rawText === p.editedText) return false;
-      if (q && !p.rawText.includes(q) && !p.editedText.includes(q)) return false;
+      if (
+        normalizedQuery &&
+        !normalizeArabicForDiffSearch(p.rawText).includes(normalizedQuery) &&
+        !normalizeArabicForDiffSearch(p.editedText).includes(normalizedQuery)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [document, onlyModified, searchQuery]);
+
+  const filterKey = `${onlyModified}:${searchQuery.trim()}:${filteredParagraphs.length}`;
+  const [windowState, setWindowState] = useState<{ key: string; limit: number }>({
+    key: filterKey,
+    limit: INITIAL_DIFF_WINDOW,
+  });
+  const effectiveLimit =
+    windowState.key === filterKey ? windowState.limit : INITIAL_DIFF_WINDOW;
+  const visibleParagraphs = useMemo(
+    () => filteredParagraphs.slice(0, effectiveLimit),
+    [filteredParagraphs, effectiveLimit]
+  );
+  const hasMore = visibleParagraphs.length < filteredParagraphs.length;
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !hasMore || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setWindowState((prev) => ({
+            key: filterKey,
+            limit:
+              (prev.key === filterKey ? prev.limit : INITIAL_DIFF_WINDOW) +
+              DIFF_WINDOW_STEP,
+          }));
+        }
+      },
+      { rootMargin: '240px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [filterKey, hasMore]);
 
   if (!document) {
     return (
@@ -231,9 +311,9 @@ export default function DiffComparisonView({
           </label>
         </div>
 
-        {/* Search + Legend */}
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-3 text-xs text-[#5C6B65]">
+        {/* Search + Legend + Dual Direct Word Downloads */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-xs text-[#5C6B65]">
             <span className="inline-flex items-center gap-1">
               <span className="inline-block px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#B91C1C] line-through">
                 محذوف
@@ -252,9 +332,32 @@ export default function DiffComparisonView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="بحث داخل الفقرات..."
-              className="w-52 rounded-lg border border-[#D4DCD1] bg-[#F8F9F7] pr-8 pl-3 py-1.5 text-xs text-[#18231F] placeholder:text-[#7C8B84] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0F5C4D]"
+              placeholder="بحث داخل الفقرات (يتجاهل التشكيل)..."
+              className="w-56 rounded-lg border border-[#D4DCD1] bg-[#F8F9F7] pr-8 pl-3 py-1.5 text-xs text-[#18231F] placeholder:text-[#7C8B84] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0F5C4D]"
             />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onExportDocx('track_changes')}
+              disabled={isExporting}
+              title="تحميل ملف Word مع تفعيل تعقّب التغييرات (Track Changes)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B493D] disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span>Word (Track Changes)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onExportDocx('clean')}
+              disabled={isExporting}
+              title="تحميل ملف Word المُصحّح بالنص النهائي النظيف"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#18231F] bg-[#FFFFFF] border border-[#CBD4C8] hover:border-[#0F5C4D] hover:text-[#0F5C4D] disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#0F5C4D]" />
+              <span>Word المُصحّح</span>
+            </button>
           </div>
         </div>
       </div>
@@ -275,7 +378,7 @@ export default function DiffComparisonView({
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredParagraphs.map((p) => (
+          {visibleParagraphs.map((p) => (
             <DiffParagraphCard
               key={p.id}
               paragraph={p}
@@ -283,6 +386,24 @@ export default function DiffComparisonView({
               viewMode={viewMode}
             />
           ))}
+
+          {hasMore && (
+            <div ref={sentinelRef} className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setWindowState({
+                    key: filterKey,
+                    limit: effectiveLimit + DIFF_WINDOW_STEP,
+                  })
+                }
+                className="px-4 py-2 rounded-lg border border-[#D4DCD1] bg-[#FFFFFF] hover:border-[#0F5C4D] hover:text-[#0F5C4D] text-xs font-medium text-[#3B4A44] transition-colors tabular-nums"
+              >
+                عرض المزيد من المقارنات ({visibleParagraphs.length} من{' '}
+                {filteredParagraphs.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

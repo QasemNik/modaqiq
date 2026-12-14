@@ -8,24 +8,23 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, RotateCcw } from 'lucide-react';
 import SidebarNav from './SidebarNav';
 import TopBar from './TopBar';
 import DocumentWorkbench from './DocumentWorkbench';
+import TashkeelView from './TashkeelView';
+import HadithSearchView from './HadithSearchView';
+import OcrConverterView from './OcrConverterView';
 import DiffComparisonView from './DiffComparisonView';
 import RulesManagerView, { RulesSubTab } from './RulesManagerView';
 import EngineSettingsView from './EngineSettingsView';
+import SkippedExportReportModal from './workbench/SkippedExportReportModal';
 import {
   EditCategory,
-  EditStatus,
   EditorialDocument,
   EditorialEdit,
   EditorialRule,
   EnginePreferences,
-  ExportMode,
-  ParagraphGrammarNote,
-  ParagraphImprovementState,
-  ProofreadProgress,
   SourceTableEntry,
   WorkspaceTab,
 } from '@/lib/types';
@@ -42,19 +41,34 @@ import {
   saveEnginePreferences,
   subscribeEnginePreferences,
 } from '@/lib/engine-preferences';
+import { extractSourcesTable } from '@/lib/rule-engine';
+import { runDeterministicRulesInWorker } from '@/lib/worker-client';
 import {
-  extractSourcesTable,
-  recomputeParagraphTextFromEdits,
-  runDeterministicRulesOnParagraphs,
-} from '@/lib/rule-engine';
+  getServerBookGlossarySnapshot,
+  loadBookGlossary,
+  saveBookGlossary,
+  subscribeBookGlossary,
+} from '@/lib/ai-efficiency';
 import {
-  exportEditedDocxBlob,
   generateSampleDocxBuffer,
   MAX_DOCX_FILE_BYTES,
   parseDocxBuffer,
 } from '@/lib/docx-engine';
-import { generateAuditReportHtml, triggerFileDownload } from '@/lib/report-export';
+import { triggerFileDownload } from '@/lib/report-export';
 import { runStylebookComplianceAudit } from '@/lib/compliance-audit';
+import {
+  AppThemeId,
+  applyThemeToDocument,
+  getServerAppTheme,
+  loadAppTheme,
+  saveAppTheme,
+  subscribeAppTheme,
+} from '@/lib/theme-preferences';
+import { useQuranVerification } from '@/hooks/useQuranVerification';
+import { useWorkspacePersistence } from '@/hooks/useWorkspacePersistence';
+import { useDocumentExport } from '@/hooks/useDocumentExport';
+import { useEditorialEditActions } from '@/hooks/useEditorialEditActions';
+import { useProofreadingPipeline } from '@/hooks/useProofreadingPipeline';
 
 interface ToastMessage {
   id: number;
@@ -66,64 +80,55 @@ const DEFAULT_ENABLED_CATEGORIES: EditCategory[] = [
   'quran',
   'hadith',
   'footnote',
-  'grammar',
   'spelling',
   'punctuation',
   'phrase',
   'custom',
 ];
 
-const AI_CHUNK_SIZE = 6;
-
 export default function EditorialApp() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
   const [rulesSubTab, setRulesSubTab] = useState<RulesSubTab>('rules');
+  const [tashkeelDraftText, setTashkeelDraftText] = useState<string>('');
+  const [tashkeelDraftKey, setTashkeelDraftKey] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [document, setDocument] = useState<EditorialDocument | null>(null);
   const [edits, setEdits] = useState<EditorialEdit[]>([]);
-  const [paragraphImprovements, setParagraphImprovements] = useState<
-    Record<string, ParagraphImprovementState>
-  >({});
+  const [sourcesTable, setSourcesTable] = useState<SourceTableEntry[]>([]);
+  const [enabledCategories, setEnabledCategories] = useState<EditCategory[]>(
+    DEFAULT_ENABLED_CATEGORIES
+  );
+
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const docLoadVersionRef = useRef<number>(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rules = useSyncExternalStore(
     subscribeRules,
     loadSavedRules,
     getServerRulesSnapshot
   );
-
   const enginePrefs = useSyncExternalStore(
     subscribeEnginePreferences,
     loadEnginePreferences,
     getServerEnginePreferencesSnapshot
   );
-
-  const [enabledCategories, setEnabledCategories] = useState<EditCategory[]>(
-    DEFAULT_ENABLED_CATEGORIES
+  const bookGlossary = useSyncExternalStore(
+    subscribeBookGlossary,
+    loadBookGlossary,
+    getServerBookGlossarySnapshot
   );
-  const [exportMode, setExportMode] = useState<ExportMode>('track_changes');
-  const [enforceLotusFont, setEnforceLotusFont] = useState(false);
-  const [appendSourcesTable, setAppendSourcesTable] = useState(true);
-  const [sourcesTable, setSourcesTable] = useState<SourceTableEntry[]>([]);
-  const [isExporting, setIsExporting] = useState(false);
+  const activeTheme = useSyncExternalStore(
+    subscribeAppTheme,
+    loadAppTheme,
+    getServerAppTheme
+  );
 
-  const complianceChecks = useMemo(() => {
-    if (!document) return [];
-    return runStylebookComplianceAudit(document, sourcesTable);
-  }, [document, sourcesTable]);
-
-  const [progress, setProgress] = useState<ProofreadProgress>({
-    running: false,
-    stage: 'idle',
-    currentChunk: 0,
-    totalChunks: 0,
-    processedParagraphs: 0,
-    totalParagraphs: 0,
-  });
-
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    applyThemeToDocument(activeTheme);
+  }, [activeTheme]);
 
   useEffect(() => {
     return () => {
@@ -141,21 +146,159 @@ export default function EditorialApp() {
     }, 4500);
   }, []);
 
+  const complianceChecks = useMemo(() => {
+    if (!document) return [];
+    return runStylebookComplianceAudit(
+      document,
+      sourcesTable,
+      enginePrefs.lateSourceWarningCentury,
+      edits
+    );
+  }, [document, sourcesTable, enginePrefs.lateSourceWarningCentury, edits]);
+
+  // 1. Local Mushaf Quran verification (Web Worker primary + API fallback + single-paragraph re-check)
+  const {
+    isVerifyingQuran,
+    runTanzilVerification,
+    handleVerifyQuranTanzil,
+    reverifySingleParagraphQuran,
+  } = useQuranVerification({
+    document,
+    rules,
+    enabledCategories,
+    lateSourceWarningCentury: enginePrefs.lateSourceWarningCentury,
+    docLoadVersionRef,
+    setEdits,
+    showToast,
+  });
+
+  // 2. Undo/Redo, edit status toggles, glossary protection, manual edits & smart replace
+  const {
+    editHistory,
+    setEditHistory,
+    redoHistory,
+    setRedoHistory,
+    handleUpdateEditStatus,
+    handleBulkUpdateStatus,
+    handleBulkUpdateByRule,
+    handleAddTermToGlossaryFromEdit,
+    handleUndoLastEditAction,
+    handleRedoLastEditAction,
+    handleManualEditParagraph,
+    handleApplySmartReplace,
+  } = useEditorialEditActions({
+    activeTab,
+    document,
+    edits,
+    rules,
+    bookGlossary,
+    lateSourceWarningCentury: enginePrefs.lateSourceWarningCentury,
+    setDocument,
+    setEdits,
+    setSourcesTable,
+    reverifySingleParagraphQuran,
+    showToast,
+  });
+
+  // 3. Proofreading, grammar audit, and single-paragraph AI assistant pipeline
+  const {
+    progress,
+    setProgress,
+    grammarAuditProgress,
+    paragraphImprovements,
+    setParagraphImprovements,
+    auditingGrammarParagraphId,
+    handleRunProofreading,
+    handleCancelProofreading,
+    handleRunGrammarAudit,
+    handleCancelGrammarAudit,
+    handleAuditParagraphGrammar,
+    handleImproveParagraph,
+    handleStandardizeFootnote,
+    handleApplyParagraphImprovement,
+    handleDismissParagraphImprovement,
+  } = useProofreadingPipeline({
+    document,
+    edits,
+    rules,
+    enabledCategories,
+    enginePrefs,
+    bookGlossary,
+    docLoadVersionRef,
+    setDocument,
+    setEdits,
+    setSourcesTable,
+    setEditHistory,
+    setRedoHistory,
+    runTanzilVerification,
+    reverifySingleParagraphQuran,
+    showToast,
+  });
+
+  // 4. IndexedDB workspace persistence & multi-chapter history
+  const {
+    restorableSession,
+    setRestorableSession,
+    recentDocuments,
+    activeDocumentId,
+    loadingRecentDocId,
+    handleRestoreSession,
+    handleDismissRestorableSession,
+    handleOpenRecentDocument,
+    handleDeleteRecentDocument,
+  } = useWorkspacePersistence({
+    document,
+    edits,
+    sourcesTable,
+    rules,
+    docLoadVersionRef,
+    setDocument,
+    setEdits,
+    setSourcesTable,
+    setEditHistory,
+    setRedoHistory,
+    setParagraphImprovements,
+    setProgress,
+    setActiveTab,
+    showToast,
+  });
+
+  // 5. DOCX Track Changes / Clean export & printable HTML audit report
+  const {
+    exportMode,
+    setExportMode,
+    enforceLotusFont,
+    setEnforceLotusFont,
+    appendSourcesTable,
+    setAppendSourcesTable,
+    embedGrammarComments,
+    setEmbedGrammarComments,
+    isExporting,
+    skippedExportReport,
+    setSkippedExportReport,
+    handleExportDocx,
+    handleExportAuditReport,
+  } = useDocumentExport({
+    document,
+    edits,
+    sourcesTable,
+    complianceChecks,
+    showToast,
+  });
+
+  const handleUpdateBookGlossary = useCallback((nextTerms: string[]) => {
+    saveBookGlossary(nextTerms);
+  }, []);
+
+  const handleSelectTheme = useCallback((nextTheme: AppThemeId) => {
+    saveAppTheme(nextTheme);
+  }, []);
+
   const handleUpdatePreferences = useCallback(
     (partial: Partial<EnginePreferences>) => {
       const current = loadEnginePreferences();
       const next: EnginePreferences = { ...current, ...partial };
       saveEnginePreferences(next);
-
-      if (typeof partial.enableDeepGrammar === 'boolean') {
-        setEnabledCategories((prev) =>
-          partial.enableDeepGrammar
-            ? prev.includes('grammar')
-              ? prev
-              : [...prev, 'grammar']
-            : prev.filter((c) => c !== 'grammar')
-        );
-      }
 
       if (typeof partial.enableParagraphImprovement === 'boolean') {
         setEnabledCategories((prev) =>
@@ -166,17 +309,20 @@ export default function EditorialApp() {
             : prev.filter((c) => c !== 'style')
         );
       }
+
+      if (typeof partial.lateSourceWarningCentury === 'number' && document) {
+        setSourcesTable(
+          extractSourcesTable(document.paragraphs, partial.lateSourceWarningCentury)
+        );
+      }
     },
-    []
+    [document]
   );
 
   const handleFileSelected = useCallback(
     async (file: File) => {
       if (!file.name.toLowerCase().endsWith('.docx')) {
-        showToast(
-          'error',
-          'يرجى رفع ملف Microsoft Word بصيغة .docx فقط.'
-        );
+        showToast('error', 'يرجى رفع ملف Microsoft Word بصيغة .docx فقط.');
         return;
       }
 
@@ -188,13 +334,23 @@ export default function EditorialApp() {
         return;
       }
 
+      const loadVersion = ++docLoadVersionRef.current;
       try {
         const buffer = await file.arrayBuffer();
         const parsed = await parseDocxBuffer(buffer, file.name, false);
+        if (docLoadVersionRef.current !== loadVersion) return;
         setDocument(parsed);
+        setRestorableSession(null);
         setEdits([]);
+        setEditHistory([]);
+        setRedoHistory([]);
         setParagraphImprovements({});
-        setSourcesTable(extractSourcesTable(parsed.paragraphs));
+        setSourcesTable(
+          extractSourcesTable(
+            parsed.paragraphs,
+            enginePrefs.lateSourceWarningCentury
+          )
+        );
         setProgress({
           running: false,
           stage: 'idle',
@@ -204,9 +360,39 @@ export default function EditorialApp() {
           totalParagraphs: parsed.paragraphs.length,
         });
         setActiveTab('editor');
+
+        // Automatically run off-main-thread local Quran DB verification on uploaded .docx
+        let quranNote = '';
+        try {
+          const { tanzilEdits, summary } = await runTanzilVerification(
+            parsed.paragraphs
+          );
+          if (docLoadVersionRef.current !== loadVersion) return;
+          if (tanzilEdits.length > 0) {
+            setEdits((prev) => (prev.length === 0 ? tanzilEdits : prev));
+          }
+          if (summary.totalSpans > 0) {
+            const exactAligned = Math.max(
+              0,
+              summary.exactCount + summary.partialCount - summary.dbDiffCount
+            );
+            const needsReview =
+              summary.unmarkedCount +
+              summary.mismatchCount +
+              summary.dbDiffCount +
+              summary.notFoundCount;
+            quranNote =
+              needsReview > 0
+                ? ` · المصحف المحلي: ${exactAligned} آية مطابقة، ${needsReview} تحتاج مراجعة`
+                : ` · المصحف المحلي: جميع الآيات (${summary.totalSpans}) مطابقة حرفياً`;
+          }
+        } catch {
+          // Non-blocking: document remains open even if automatic check fails
+        }
+
         showToast(
           'success',
-          `تم تحميل «${file.name}» بنجاح (${parsed.paragraphs.length} فقرة و ${parsed.wordCount} كلمة).`
+          `تم تحميل «${file.name}» بنجاح (${parsed.paragraphs.length} فقرة و ${parsed.wordCount} كلمة)${quranNote}.`
         );
       } catch (err) {
         const msg =
@@ -214,38 +400,95 @@ export default function EditorialApp() {
         showToast('error', msg);
       }
     },
-    [showToast]
+    [
+      showToast,
+      enginePrefs.lateSourceWarningCentury,
+      runTanzilVerification,
+      setRestorableSession,
+      setEditHistory,
+      setRedoHistory,
+      setParagraphImprovements,
+      setProgress,
+    ]
   );
 
-  const handleLoadSampleDocument = useCallback(async () => {
-    try {
-      const sampleBuffer = await generateSampleDocxBuffer();
-      const parsed = await parseDocxBuffer(
-        sampleBuffer,
-        'نموذج_إرشادات_وقواعد_العمل.docx',
-        true
-      );
-      setDocument(parsed);
-      setEdits([]);
-      setParagraphImprovements({});
-      setSourcesTable(extractSourcesTable(parsed.paragraphs));
-      setProgress({
-        running: false,
-        stage: 'idle',
-        currentChunk: 0,
-        totalChunks: 0,
-        processedParagraphs: 0,
-        totalParagraphs: parsed.paragraphs.length,
-      });
-      setActiveTab('editor');
-      showToast(
-        'success',
-        'تم تحميل المستند التراثي النموذجي؛ اضغط «بدء التدقيق التحريري» لمعاينة النتائج.'
-      );
-    } catch {
-      showToast('error', 'تعذّر تجهيز المستند النموذجي.');
-    }
-  }, [showToast]);
+  const handleOpenOcrDocxBuffer = useCallback(
+    async (buffer: ArrayBuffer, fileName: string) => {
+      const openVersion = ++docLoadVersionRef.current;
+      try {
+        const parsed = await parseDocxBuffer(buffer, fileName, false);
+        if (docLoadVersionRef.current !== openVersion) return;
+        const activeRules = rules.filter(
+          (r) => r.enabled && enabledCategories.includes(r.category)
+        );
+        const {
+          updatedParagraphs,
+          edits: initialEdits,
+          sourcesTable: initialSources,
+        } = await runDeterministicRulesInWorker(
+          parsed.paragraphs,
+          activeRules,
+          enginePrefs.lateSourceWarningCentury
+        );
+        if (docLoadVersionRef.current !== openVersion) return;
+
+        let combinedEdits = [...initialEdits];
+        if (enabledCategories.includes('quran')) {
+          try {
+            const { tanzilEdits } = await runTanzilVerification(
+              updatedParagraphs
+            );
+            if (docLoadVersionRef.current !== openVersion) return;
+            if (tanzilEdits.length > 0) {
+              combinedEdits = [...combinedEdits, ...tanzilEdits];
+            }
+          } catch {
+            // Non-blocking
+          }
+        }
+        if (docLoadVersionRef.current !== openVersion) return;
+
+        setDocument({ ...parsed, paragraphs: updatedParagraphs });
+        setRestorableSession(null);
+        setEdits(combinedEdits);
+        setEditHistory([]);
+        setRedoHistory([]);
+        setParagraphImprovements({});
+        setSourcesTable(initialSources);
+        setProgress({
+          running: false,
+          stage: 'done',
+          currentChunk: 1,
+          totalChunks: 1,
+          processedParagraphs: updatedParagraphs.length,
+          totalParagraphs: updatedParagraphs.length,
+        });
+        setActiveTab('editor');
+        showToast(
+          'success',
+          `تم نقل «${fileName}» إلى المحرّر وتدقيقه تلقائياً (${combinedEdits.length} ملاحظة في ${updatedParagraphs.length} فقرة).`
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'تعذّر فتح مستند Word المحوّل من OCR.';
+        showToast('error', msg);
+      }
+    },
+    [
+      showToast,
+      enginePrefs.lateSourceWarningCentury,
+      rules,
+      enabledCategories,
+      runTanzilVerification,
+      setRestorableSession,
+      setEditHistory,
+      setRedoHistory,
+      setParagraphImprovements,
+      setProgress,
+    ]
+  );
 
   const handleDownloadSampleRaw = useCallback(async () => {
     try {
@@ -265,564 +508,36 @@ export default function EditorialApp() {
 
   const handleToggleCategory = useCallback(
     (cat: EditCategory) => {
-      setEnabledCategories((prev) => {
-        const isRemoving = prev.includes(cat);
-        const next = isRemoving
-          ? prev.length > 1
-            ? prev.filter((c) => c !== cat)
-            : prev
-          : [...prev, cat];
+      if (cat === 'grammar') return;
+      const isRemoving = enabledCategories.includes(cat);
+      const next = isRemoving
+        ? enabledCategories.length > 1
+          ? enabledCategories.filter((c) => c !== cat)
+          : enabledCategories
+        : [...enabledCategories, cat];
 
-        if (cat === 'style') {
-          const current = loadEnginePreferences();
-          saveEnginePreferences({
-            ...current,
-            enableParagraphImprovement: next.includes('style'),
-          });
-        } else if (cat === 'grammar') {
-          const current = loadEnginePreferences();
-          saveEnginePreferences({
-            ...current,
-            enableDeepGrammar: next.includes('grammar'),
-          });
-        }
-        return next;
-      });
+      setEnabledCategories(next);
+
+      if (cat === 'style') {
+        const current = loadEnginePreferences();
+        saveEnginePreferences({
+          ...current,
+          enableParagraphImprovement: next.includes('style'),
+        });
+      }
+    },
+    [enabledCategories]
+  );
+
+  // Sources table handlers
+  const handleUpdateSourceOrigin = useCallback(
+    (id: string, obtainedFrom: string) => {
+      setSourcesTable((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, obtainedFrom } : item))
+      );
     },
     []
   );
-
-  const handleRunProofreading = useCallback(async () => {
-    if (!document) return;
-
-    const totalParagraphs = document.paragraphs.length;
-    setProgress({
-      running: true,
-      stage: 'rules',
-      currentChunk: 0,
-      totalChunks: Math.ceil(totalParagraphs / AI_CHUNK_SIZE),
-      processedParagraphs: 0,
-      totalParagraphs,
-    });
-
-    // Stage 1: Deterministic Rule Engine (100% offline & instant)
-    const activeRules = rules.filter(
-      (r) => r.enabled && enabledCategories.includes(r.category)
-    );
-    const { updatedParagraphs: afterRulesParagraphs, edits: ruleEdits } =
-      runDeterministicRulesOnParagraphs(document.paragraphs, activeRules);
-
-    setDocument((prev) =>
-      prev ? { ...prev, paragraphs: afterRulesParagraphs } : prev
-    );
-    setEdits(ruleEdits);
-    setSourcesTable(extractSourcesTable(afterRulesParagraphs));
-
-    if (!enginePrefs.useAiProofreading) {
-      setProgress({
-        running: false,
-        stage: 'done',
-        currentChunk: 1,
-        totalChunks: 1,
-        processedParagraphs: totalParagraphs,
-        totalParagraphs,
-      });
-      showToast(
-        'success',
-        `اكتمل التدقيق المحلي (أوفلاين): تم رصد ${ruleEdits.length} تعديلاً عبر محرّك القواعد.`
-      );
-      return;
-    }
-
-    // Stage 2: Character-budget-aware Chunked Server-Side AI Proofreading (Gemini or OpenAI-Compatible)
-    const MAX_CHARS_PER_CHUNK = 2400;
-    const chunks: typeof afterRulesParagraphs[] = [];
-    let currentChunk: typeof afterRulesParagraphs = [];
-    let currentChars = 0;
-
-    for (const para of afterRulesParagraphs) {
-      const len = para.editedText.length;
-      if (
-        currentChunk.length > 0 &&
-        (currentChunk.length >= AI_CHUNK_SIZE ||
-          currentChars + len > MAX_CHARS_PER_CHUNK)
-      ) {
-        chunks.push(currentChunk);
-        currentChunk = [];
-        currentChars = 0;
-      }
-      currentChunk.push(para);
-      currentChars += len;
-    }
-    if (currentChunk.length > 0) {
-      chunks.push(currentChunk);
-    }
-
-    const customRulesForAi = activeRules
-      .filter((r) => r.isCustom)
-      .map((r) => ({
-        name: r.name,
-        pattern: r.pattern,
-        replacement: r.replacement,
-        description: r.description,
-      }));
-
-    const workingParagraphs = [...afterRulesParagraphs];
-    const combinedEdits: EditorialEdit[] = [...ruleEdits];
-    let aiEditCounter = 1;
-    let processedCount = 0;
-
-    const includeStyle =
-      enginePrefs.enableParagraphImprovement || enabledCategories.includes('style');
-
-    try {
-      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-        if (cIdx > 0) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
-
-        const chunk = chunks[cIdx];
-        setProgress({
-          running: true,
-          stage: 'ai',
-          currentChunk: cIdx + 1,
-          totalChunks: chunks.length,
-          processedParagraphs: processedCount,
-          totalParagraphs,
-        });
-
-        const res = await fetch('/api/proofread', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'proofread',
-            paragraphs: chunk.map((p) => ({
-              id: p.id,
-              text: p.editedText,
-              styleName: p.styleName,
-              sourcePart: p.sourcePart,
-            })),
-            enabledCategories,
-            customRules: customRulesForAi,
-            includeStyleImprovement: includeStyle,
-            reasoningDepth: enginePrefs.reasoningDepth,
-            preferredProvider: enginePrefs.preferredProvider,
-            enableProviderFallback: enginePrefs.enableProviderFallback,
-          }),
-        });
-
-        const rawBody = await res.text();
-        let data: { error?: string; results?: unknown[] } = {};
-        try {
-          data = rawBody ? JSON.parse(rawBody) : {};
-        } catch {
-          throw new Error(
-            'استغرق الخادم وقتاً أطول من المعتاد أو أرجع استجابة غير مكتملة. حاول مجدداً.'
-          );
-        }
-
-        if (!res.ok) {
-          throw new Error(data.error || 'تعذّر الاتصال بخدمة التدقيق الذكي.');
-        }
-
-        const results = (data.results ?? []) as Array<{
-          paragraphId: string;
-          correctedText: string;
-          edits: Array<{
-            original: string;
-            suggested: string;
-            category: EditCategory;
-            ruleName: string;
-            reason: string;
-            reference?: string;
-          }>;
-        }>;
-
-        for (const item of results) {
-          const pIndex = workingParagraphs.findIndex(
-            (p) => p.id === item.paragraphId
-          );
-          if (pIndex === -1) continue;
-
-          if (item.edits && item.edits.length > 0) {
-            let hasStyleEdit = false;
-            for (const aiEdit of item.edits) {
-              const isStyleSuggestion = aiEdit.category === 'style';
-              if (isStyleSuggestion) hasStyleEdit = true;
-
-              combinedEdits.push({
-                id: `ai-${item.paragraphId}-${aiEditCounter++}`,
-                paragraphId: item.paragraphId,
-                original: aiEdit.original,
-                suggested: aiEdit.suggested,
-                category: aiEdit.category,
-                source: 'ai_agent',
-                ruleName: aiEdit.ruleName,
-                reason: aiEdit.reason,
-                reference: aiEdit.reference,
-                // Stylistic rewrites stay pending until explicitly accepted by the editor
-                status: isStyleSuggestion ? 'pending' : 'accepted',
-              });
-            }
-
-            if (hasStyleEdit) {
-              const pEdits = combinedEdits.filter(
-                (e) => e.paragraphId === item.paragraphId
-              );
-              workingParagraphs[pIndex] = {
-                ...workingParagraphs[pIndex],
-                editedText: recomputeParagraphTextFromEdits(
-                  workingParagraphs[pIndex].rawText,
-                  pEdits,
-                  rules
-                ),
-              };
-            } else if (item.correctedText && item.correctedText.trim()) {
-              workingParagraphs[pIndex] = {
-                ...workingParagraphs[pIndex],
-                editedText: item.correctedText,
-              };
-            }
-          }
-        }
-
-        processedCount += chunk.length;
-        setDocument((prev) =>
-          prev ? { ...prev, paragraphs: [...workingParagraphs] } : prev
-        );
-        setEdits([...combinedEdits]);
-        setSourcesTable(extractSourcesTable(workingParagraphs));
-      }
-
-      setProgress({
-        running: false,
-        stage: 'done',
-        currentChunk: chunks.length,
-        totalChunks: chunks.length,
-        processedParagraphs: totalParagraphs,
-        totalParagraphs,
-      });
-      showToast(
-        'success',
-        `اكتمل التدقيق الشامل بنجاح: تم رصد ${combinedEdits.length} ملاحظة تحريرية ونحوية.`
-      );
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'حدث خطأ أثناء التدقيق الذكي.';
-      setProgress({
-        running: false,
-        stage: 'error',
-        currentChunk: chunks.length,
-        totalChunks: chunks.length,
-        processedParagraphs: processedCount,
-        totalParagraphs,
-        errorMessage: msg,
-      });
-      showToast('error', msg);
-    }
-  }, [document, rules, enabledCategories, enginePrefs, showToast]);
-
-  const handleImproveParagraph = useCallback(
-    async (paragraphId: string) => {
-      if (!document) return;
-
-      if (!enginePrefs.useAiProofreading) {
-        showToast(
-          'error',
-          'تحسين الصياغة يتطلب تفعيل وضع الذكاء الاصطناعي (سحابي أو Ollama محلي) من شريط الأدوات أو إعدادات المحرّك.'
-        );
-        return;
-      }
-
-      const targetPara = document.paragraphs.find((p) => p.id === paragraphId);
-      if (!targetPara) return;
-
-      setParagraphImprovements((prev) => ({
-        ...prev,
-        [paragraphId]: { loading: true },
-      }));
-
-      try {
-        const res = await fetch('/api/proofread', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'improve_paragraph',
-            paragraph: {
-              id: targetPara.id,
-              text: targetPara.editedText,
-              styleName: targetPara.styleName,
-              sourcePart: targetPara.sourcePart,
-            },
-            reasoningDepth: enginePrefs.reasoningDepth,
-            preferredProvider: enginePrefs.preferredProvider,
-            enableProviderFallback: enginePrefs.enableProviderFallback,
-          }),
-        });
-
-        const rawBody = await res.text();
-        let data: {
-          error?: string;
-          improvement?: {
-            improvedText: string;
-            summary: string;
-            grammarNotes: ParagraphGrammarNote[];
-          };
-        } = {};
-        try {
-          data = rawBody ? JSON.parse(rawBody) : {};
-        } catch {
-          throw new Error('استجابة غير مكتملة من الخادم أثناء تحليل الفقرة.');
-        }
-
-        if (!res.ok || !data.improvement) {
-          throw new Error(data.error || 'تعذّر إنشاء مقترح تحسين الصياغة لهذه الفقرة.');
-        }
-
-        setParagraphImprovements((prev) => ({
-          ...prev,
-          [paragraphId]: {
-            loading: false,
-            improvedText: data.improvement?.improvedText,
-            summary: data.improvement?.summary,
-            grammarNotes: data.improvement?.grammarNotes ?? [],
-          },
-        }));
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'تعذّر تحليل الفقرة حالياً.';
-        setParagraphImprovements((prev) => ({
-          ...prev,
-          [paragraphId]: {
-            loading: false,
-            error: msg,
-          },
-        }));
-      }
-    },
-    [
-      document,
-      enginePrefs.useAiProofreading,
-      enginePrefs.reasoningDepth,
-      enginePrefs.preferredProvider,
-      enginePrefs.enableProviderFallback,
-      showToast,
-    ]
-  );
-
-  const handleApplyParagraphImprovement = useCallback(
-    (paragraphId: string) => {
-      if (!document) return;
-      const suggestion = paragraphImprovements[paragraphId];
-      if (!suggestion?.improvedText) return;
-
-      const para = document.paragraphs.find((p) => p.id === paragraphId);
-      if (!para) return;
-
-      const beforeText = para.editedText;
-      const afterText = suggestion.improvedText;
-
-      if (beforeText !== afterText) {
-        setDocument((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            paragraphs: prev.paragraphs.map((p) =>
-              p.id === paragraphId ? { ...p, editedText: afterText } : p
-            ),
-          };
-        });
-
-        setEdits((prev) => [
-          {
-            id: `style-manual-${paragraphId}-${Date.now()}`,
-            paragraphId,
-            original: beforeText,
-            suggested: afterText,
-            category: 'style',
-            source: 'ai_agent',
-            ruleName: 'تحسين صياغة الفقرة',
-            reason:
-              suggestion.summary ||
-              'تحسين لغوي ونحوي لصياغة الفقرة مع صيانة الآيات والروايات.',
-            status: 'accepted',
-          },
-          ...prev,
-        ]);
-      }
-
-      setParagraphImprovements((prev) => {
-        const next = { ...prev };
-        delete next[paragraphId];
-        return next;
-      });
-
-      showToast('success', 'تم اعتماد الصياغة المحسّنة وتحديث الفقرة وسجل التعديلات.');
-    },
-    [document, paragraphImprovements, showToast]
-  );
-
-  const handleDismissParagraphImprovement = useCallback((paragraphId: string) => {
-    setParagraphImprovements((prev) => {
-      const next = { ...prev };
-      delete next[paragraphId];
-      return next;
-    });
-  }, []);
-
-  const handleUpdateEditStatus = useCallback(
-    (editId: string, status: EditStatus) => {
-      setEdits((prevEdits) => {
-        const nextEdits = prevEdits.map((e) =>
-          e.id === editId ? { ...e, status } : e
-        );
-        const target = prevEdits.find((e) => e.id === editId);
-        if (target) {
-          const pEdits = nextEdits.filter(
-            (e) => e.paragraphId === target.paragraphId
-          );
-          setDocument((prevDoc) => {
-            if (!prevDoc) return prevDoc;
-            return {
-              ...prevDoc,
-              paragraphs: prevDoc.paragraphs.map((p) => {
-                if (p.id !== target.paragraphId) return p;
-                return {
-                  ...p,
-                  editedText: recomputeParagraphTextFromEdits(
-                    p.rawText,
-                    pEdits,
-                    rules
-                  ),
-                };
-              }),
-            };
-          });
-        }
-        return nextEdits;
-      });
-    },
-    [rules]
-  );
-
-  const handleBulkUpdateStatus = useCallback(
-    (status: EditStatus, category?: EditCategory) => {
-      setEdits((prevEdits) => {
-        const nextEdits = prevEdits.map((e) => {
-          if (category && e.category !== category) return e;
-          return { ...e, status };
-        });
-
-        const editsByParagraph = new Map<string, EditorialEdit[]>();
-        for (const edit of nextEdits) {
-          const list = editsByParagraph.get(edit.paragraphId);
-          if (list) list.push(edit);
-          else editsByParagraph.set(edit.paragraphId, [edit]);
-        }
-
-        setDocument((prevDoc) => {
-          if (!prevDoc) return prevDoc;
-          return {
-            ...prevDoc,
-            paragraphs: prevDoc.paragraphs.map((p) => {
-              const pEdits = editsByParagraph.get(p.id);
-              if (!pEdits || pEdits.length === 0) return p;
-              return {
-                ...p,
-                editedText: recomputeParagraphTextFromEdits(
-                  p.rawText,
-                  pEdits,
-                  rules
-                ),
-              };
-            }),
-          };
-        });
-
-        return nextEdits;
-      });
-
-      showToast(
-        'success',
-        status === 'accepted'
-          ? 'تم قبول التعديلات المحدّدة وتحديث النص.'
-          : 'تم رفض التعديلات المحدّدة واستعادة الأصل.'
-      );
-    },
-    [rules, showToast]
-  );
-
-  const handleManualEditParagraph = useCallback(
-    (paragraphId: string, newText: string) => {
-      setDocument((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          paragraphs: prev.paragraphs.map((p) =>
-            p.id === paragraphId ? { ...p, editedText: newText } : p
-          ),
-        };
-      });
-      showToast('success', 'تم حفظ التعديل اليدوي على الفقرة.');
-    },
-    [showToast]
-  );
-
-  const handleExportDocx = useCallback(async () => {
-    if (!document) return;
-    setIsExporting(true);
-    try {
-      const shouldAppendSources = appendSourcesTable && sourcesTable.length > 0;
-      const blob = await exportEditedDocxBlob(
-        document,
-        exportMode,
-        enforceLotusFont,
-        shouldAppendSources ? sourcesTable : undefined
-      );
-      const baseName = document.fileName.replace(/\.docx$/i, '');
-      const suffix =
-        exportMode === 'track_changes' ? 'مُصحّح_تعقب_التغييرات' : 'مُصحّح_نهائي';
-      triggerFileDownload(blob, `${baseName}_${suffix}.docx`);
-      showToast(
-        'success',
-        shouldAppendSources
-          ? 'تم تصدير ملف Word مع حفظ الاستايلات وإدراج «جدول المصادر» في الصفحة الأخيرة.'
-          : exportMode === 'track_changes'
-            ? 'تم تصدير ملف Word مع حفظ الاستايلات وتفعيل Track Changes.'
-            : 'تم تصدير ملف Word النهائي مع حفظ التنسيق الأصلي.'
-      );
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'حدث خطأ أثناء تصدير ملف Word.';
-      showToast('error', msg);
-    } finally {
-      setIsExporting(false);
-    }
-  }, [
-    document,
-    exportMode,
-    enforceLotusFont,
-    appendSourcesTable,
-    sourcesTable,
-    showToast,
-  ]);
-
-  const handleExportAuditReport = useCallback(() => {
-    if (!document) return;
-    const html = generateAuditReportHtml(document, edits, sourcesTable);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const baseName = document.fileName.replace(/\.docx$/i, '');
-    triggerFileDownload(blob, `تقرير_التدقيق_والمصادر_${baseName}.html`);
-    showToast('success', 'تم تنزيل تقرير التدقيق وجدول المصادر بصيغة قابلة للطباعة.');
-  }, [document, edits, sourcesTable, showToast]);
-
-  const handleUpdateSourceOrigin = useCallback((id: string, obtainedFrom: string) => {
-    setSourcesTable((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, obtainedFrom } : item))
-    );
-  }, []);
 
   const handleAddSourceEntry = useCallback(
     (bookTitle: string, obtainedFrom: string) => {
@@ -846,7 +561,8 @@ export default function EditorialApp() {
 
   // Rules management handlers
   const handleToggleRule = useCallback((id: string) => {
-    const next = loadSavedRules().map((r) =>
+    const current = loadSavedRules();
+    const next = current.map((r) =>
       r.id === id ? { ...r, enabled: !r.enabled } : r
     );
     saveRulesToStorage(next);
@@ -915,24 +631,68 @@ export default function EditorialApp() {
         <TopBar
           activeTab={activeTab}
           document={document}
+          exportMode={exportMode}
+          themeId={activeTheme}
+          onSelectTheme={handleSelectTheme}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onTriggerUpload={() => fileInputRef.current?.click()}
           onExportDocx={handleExportDocx}
           isExporting={isExporting}
         />
 
-        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main
+          className={`flex-1 p-4 lg:p-6 w-full mx-auto ${
+            activeTab === 'editor' && document
+              ? 'max-w-[1740px]'
+              : 'max-w-[1440px]'
+          }`}
+        >
+          {!document && restorableSession && activeTab === 'editor' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4E2DC] bg-[#F2F7F4] px-4 py-3 text-xs text-[#18231F]">
+              <div className="flex items-center gap-2.5">
+                <RotateCcw className="h-4 w-4 shrink-0 text-[#0F5C4D]" />
+                <span>
+                  توجد جلسة تدقيق محفوظة تلقائياً في المتصفح لملف{' '}
+                  <strong className="font-semibold">
+                    «{restorableSession.fileName}»
+                  </strong>{' '}
+                  ({restorableSession.paragraphs.length} فقرة و{' '}
+                  {restorableSession.edits.length} تعديل).
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRestoreSession}
+                  className="rounded-lg bg-[#0F5C4D] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0B463A]"
+                >
+                  استعادة الجلسة
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissRestorableSession}
+                  className="rounded-lg border border-[#D4E2DC] bg-white px-3 py-1.5 text-xs font-medium text-[#4D5E57] hover:bg-[#F8F9F7]"
+                >
+                  تجاهل
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'editor' && (
             <DocumentWorkbench
               document={document}
               edits={edits}
               progress={progress}
+              grammarAuditProgress={grammarAuditProgress}
               exportMode={exportMode}
               onChangeExportMode={setExportMode}
               enforceLotusFont={enforceLotusFont}
               onToggleEnforceLotusFont={setEnforceLotusFont}
               appendSourcesTable={appendSourcesTable}
               onToggleAppendSourcesTable={setAppendSourcesTable}
+              embedGrammarComments={embedGrammarComments}
+              onToggleEmbedGrammarComments={setEmbedGrammarComments}
               sourcesCount={sourcesTable.length}
               complianceChecks={complianceChecks}
               useAiProofreading={enginePrefs.useAiProofreading}
@@ -944,17 +704,32 @@ export default function EditorialApp() {
                 handleUpdatePreferences({ enableParagraphImprovement: val })
               }
               paragraphImprovements={paragraphImprovements}
+              auditingGrammarParagraphId={auditingGrammarParagraphId}
+              glossaryCount={bookGlossary.length}
+              onAuditParagraphGrammar={handleAuditParagraphGrammar}
+              onStandardizeFootnote={handleStandardizeFootnote}
               onImproveParagraph={handleImproveParagraph}
               onApplyParagraphImprovement={handleApplyParagraphImprovement}
               onDismissParagraphImprovement={handleDismissParagraphImprovement}
               enabledCategories={enabledCategories}
               onToggleCategory={handleToggleCategory}
               onFileSelected={handleFileSelected}
-              onLoadSampleDocument={handleLoadSampleDocument}
-              onDownloadSampleRaw={handleDownloadSampleRaw}
               onRunProofreading={handleRunProofreading}
+              onCancelProofreading={handleCancelProofreading}
+              onRunGrammarAudit={handleRunGrammarAudit}
+              onCancelGrammarAudit={handleCancelGrammarAudit}
+              onVerifyQuranTanzil={handleVerifyQuranTanzil}
+              isVerifyingQuran={isVerifyingQuran}
               onUpdateEditStatus={handleUpdateEditStatus}
               onBulkUpdateStatus={handleBulkUpdateStatus}
+              onBulkUpdateByRule={handleBulkUpdateByRule}
+              onAddTermToGlossaryFromEdit={handleAddTermToGlossaryFromEdit}
+              canUndo={editHistory.length > 0}
+              undoLabel={editHistory[editHistory.length - 1]?.label}
+              onUndoLastAction={handleUndoLastEditAction}
+              canRedo={redoHistory.length > 0}
+              redoLabel={redoHistory[redoHistory.length - 1]?.label}
+              onRedoLastAction={handleRedoLastEditAction}
               onManualEditParagraph={handleManualEditParagraph}
               onExportDocx={handleExportDocx}
               onExportAuditReport={handleExportAuditReport}
@@ -967,7 +742,42 @@ export default function EditorialApp() {
                 setActiveTab('rules');
               }}
               onGoToSettings={() => setActiveTab('settings')}
+              onGoToOcr={() => setActiveTab('ocr')}
               isExporting={isExporting}
+              recentDocuments={recentDocuments}
+              activeDocumentId={activeDocumentId}
+              loadingRecentDocId={loadingRecentDocId}
+              onOpenRecentDocument={handleOpenRecentDocument}
+              onDeleteRecentDocument={handleDeleteRecentDocument}
+              onApplySmartReplace={handleApplySmartReplace}
+            />
+          )}
+
+          {activeTab === 'tashkeel' && (
+            <TashkeelView
+              initialText={tashkeelDraftText}
+              initialTextVersion={tashkeelDraftKey}
+              onShowToast={showToast}
+            />
+          )}
+
+          {activeTab === 'hadith_search' && (
+            <HadithSearchView
+              onShowToast={showToast}
+              onSendToTashkeel={(text) => {
+                setTashkeelDraftText(text);
+                setTashkeelDraftKey((k) => k + 1);
+                setActiveTab('tashkeel');
+              }}
+            />
+          )}
+
+          {activeTab === 'ocr' && (
+            <OcrConverterView
+              preferences={enginePrefs}
+              onOpenConvertedDocx={handleOpenOcrDocxBuffer}
+              onGoToSettings={() => setActiveTab('settings')}
+              onShowToast={showToast}
             />
           )}
 
@@ -975,6 +785,8 @@ export default function EditorialApp() {
             <DiffComparisonView
               document={document}
               edits={edits}
+              isExporting={isExporting}
+              onExportDocx={handleExportDocx}
               onGoToEditor={() => setActiveTab('editor')}
             />
           )}
@@ -1000,12 +812,24 @@ export default function EditorialApp() {
           {activeTab === 'settings' && (
             <EngineSettingsView
               preferences={enginePrefs}
+              bookGlossary={bookGlossary}
+              onUpdateBookGlossary={handleUpdateBookGlossary}
               onUpdatePreferences={handleUpdatePreferences}
               onGoToEditor={() => setActiveTab('editor')}
             />
           )}
         </main>
       </div>
+
+      {/* Transparent Skipped-Complex-Paragraphs Export Report Modal */}
+      {skippedExportReport && (
+        <SkippedExportReportModal
+          fileName={skippedExportReport.fileName}
+          items={skippedExportReport.items}
+          onClose={() => setSkippedExportReport(null)}
+          onShowToast={showToast}
+        />
+      )}
 
       {/* Subtle Toast Notification */}
       {toast && (

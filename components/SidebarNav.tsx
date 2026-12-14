@@ -2,8 +2,11 @@
 
 import React from 'react';
 import {
+  BookMarked,
   BookOpen,
+  Feather,
   FileCheck2,
+  ScanText,
   GitCompareArrows,
   SlidersHorizontal,
   Settings2,
@@ -34,6 +37,24 @@ const NAV_ITEMS: Array<{
     label: 'محرّر المستندات',
     description: 'رفع Word والتدقيق التفاعلي',
     icon: FileCheck2,
+  },
+  {
+    id: 'tashkeel',
+    label: 'التشكيل',
+    description: 'إدخال النص وإعرابه وتشكيله تلقائياً',
+    icon: Feather,
+  },
+  {
+    id: 'hadith_search',
+    label: 'البحث في الأحاديث',
+    description: 'بحث واستيراد قواعد الكتب الحديثية',
+    icon: BookMarked,
+  },
+  {
+    id: 'ocr',
+    label: 'استخراج النص (OCR)',
+    description: 'تحويل PDF وصور إلى Word',
+    icon: ScanText,
   },
   {
     id: 'diff',

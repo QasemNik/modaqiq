@@ -1,20 +1,28 @@
 'use client';
 
 import React from 'react';
-import { Menu, Upload, Download } from 'lucide-react';
-import { EditorialDocument, WorkspaceTab } from '@/lib/types';
+import { Menu, Upload, Download, FileCheck2 } from 'lucide-react';
+import { EditorialDocument, ExportMode, WorkspaceTab } from '@/lib/types';
+import { AppThemeId } from '@/lib/theme-preferences';
+import ThemeSwitcher from './ThemeSwitcher';
 
 interface TopBarProps {
   activeTab: WorkspaceTab;
   document: EditorialDocument | null;
+  exportMode: ExportMode;
+  themeId: AppThemeId;
+  onSelectTheme: (themeId: AppThemeId) => void;
   onOpenMobileMenu: () => void;
   onTriggerUpload: () => void;
-  onExportDocx: () => void;
+  onExportDocx: (modeOverride?: ExportMode) => void;
   isExporting: boolean;
 }
 
 const TAB_LABELS: Record<WorkspaceTab, string> = {
   editor: 'محرّر المستندات',
+  tashkeel: 'التشكيل',
+  hadith_search: 'البحث في الأحاديث',
+  ocr: 'استخراج النص العربي (OCR)',
   diff: 'المقارنة والمطابقة',
   rules: 'قواعد التحرير',
   settings: 'إعدادات المحرّك والاتصال',
@@ -23,13 +31,18 @@ const TAB_LABELS: Record<WorkspaceTab, string> = {
 export default function TopBar({
   activeTab,
   document,
+  exportMode,
+  themeId,
+  onSelectTheme,
   onOpenMobileMenu,
   onTriggerUpload,
   onExportDocx,
   isExporting,
 }: TopBarProps) {
+  const isTrackPrimary = exportMode === 'track_changes';
+
   return (
-    <header className="sticky top-0 z-30 h-16 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E1E5DF] px-4 lg:px-8 flex items-center justify-between gap-6 no-print">
+    <header className="sticky top-0 z-30 h-16 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E1E5DF] px-4 lg:px-8 flex items-center justify-between gap-3 no-print">
       {/* Right Zone (RTL start): Mobile menu + Contextual Breadcrumb */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -49,7 +62,7 @@ export default function TopBar({
             <>
               <span className="text-[#9AA5A0] shrink-0">/</span>
               <span
-                className="text-[#5C6B65] truncate max-w-[180px] sm:max-w-[320px]"
+                className="text-[#5C6B65] truncate max-w-[140px] sm:max-w-[220px]"
                 title={document.fileName}
               >
                 {document.fileName}
@@ -59,27 +72,54 @@ export default function TopBar({
         </nav>
       </div>
 
-      {/* Left Zone (RTL end): 1–2 Primary Actions */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      {/* Left Zone (RTL end): Theme Switcher + Upload + Dual Word Downloads */}
+      <div className="flex items-center gap-2 shrink-0">
+        <ThemeSwitcher themeId={themeId} onSelectTheme={onSelectTheme} />
+
         <button
           type="button"
           onClick={onTriggerUpload}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap shrink-0"
         >
           <Upload className="h-3.5 w-3.5 shrink-0" />
-          <span>رفع ملف Word</span>
+          <span className="hidden md:inline">رفع Word</span>
         </button>
 
         {document && (
-          <button
-            type="button"
-            onClick={onExportDocx}
-            disabled={isExporting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B493D] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            <span>{isExporting ? 'جارٍ التصدير...' : 'تصدير Word المُصحّح'}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onExportDocx('track_changes')}
+              disabled={isExporting}
+              title="تحميل ملف Word مع تفعيل تعقّب التغييرات (Track Changes) لمراجعة كل تعديل داخل Microsoft Word"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                isTrackPrimary
+                  ? 'text-white bg-[#0F5C4D] hover:bg-[#0B493D]'
+                  : 'text-[#0F5C4D] bg-[#EEF6F3] border border-[#B8D7CE] hover:bg-[#E1F0EA]'
+              }`}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isExporting ? 'جارٍ...' : 'Word (Track Changes)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onExportDocx('clean')}
+              disabled={isExporting}
+              title="تحميل ملف Word المُصحّح بالنص النهائي النظيف الجاهز للطباعة والنشر"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                !isTrackPrimary
+                  ? 'text-white bg-[#0F5C4D] hover:bg-[#0B493D]'
+                  : 'text-[#18231F] bg-[#FFFFFF] border border-[#CBD4C8] hover:border-[#0F5C4D] hover:text-[#0F5C4D]'
+              }`}
+            >
+              <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#0F5C4D]" />
+              <span className="hidden sm:inline">Word المُصحّح</span>
+              <span className="sm:hidden">المُصحّح</span>
+            </button>
+          </div>
         )}
       </div>
     </header>

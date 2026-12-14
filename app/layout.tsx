@@ -46,6 +46,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="ar"
       dir="rtl"
+      data-theme="light-paper"
+      suppressHydrationWarning
       className={`${ibmArabic.variable} ${amiri.variable} ${ibmMono.variable}`}
     >
       <body className="min-h-screen bg-[#F8F9F7] text-[#18231F] antialiased selection:bg-[#0F5C4D]/15 selection:text-[#0F5C4D]" suppressHydrationWarning>

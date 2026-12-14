@@ -1,14 +1,19 @@
-import { EnginePreferences } from './types';
+import { EnginePreferences, LateSourceCenturyThreshold } from './types';
 
 const PREFS_STORAGE_KEY = 'almuharrir_engine_prefs_v1';
 
+const VALID_CENTURY_THRESHOLDS = new Set<LateSourceCenturyThreshold>([0, 11, 14, 15]);
+
 export const DEFAULT_ENGINE_PREFERENCES: EnginePreferences = {
   useAiProofreading: true,
-  enableDeepGrammar: true,
+  grammarAuditUseAi: true,
+  grammarAuditSkipQuotes: true,
+  enableSmartTriage: true,
   enableParagraphImprovement: false,
   reasoningDepth: 'fast',
   preferredProvider: 'auto',
-  enableProviderFallback: true,
+  enableProviderFallback: false,
+  lateSourceWarningCentury: 14,
 };
 
 const listeners = new Set<() => void>();
@@ -41,16 +46,28 @@ export function loadEnginePreferences(): EnginePreferences {
       cachedPrefs = DEFAULT_ENGINE_PREFERENCES;
       return cachedPrefs;
     }
-    const parsed = JSON.parse(raw) as Partial<EnginePreferences>;
+    const parsed = JSON.parse(raw) as Partial<
+      EnginePreferences & { enableDeepGrammar?: boolean }
+    >;
     cachedPrefs = {
       useAiProofreading:
         typeof parsed.useAiProofreading === 'boolean'
           ? parsed.useAiProofreading
           : DEFAULT_ENGINE_PREFERENCES.useAiProofreading,
-      enableDeepGrammar:
-        typeof parsed.enableDeepGrammar === 'boolean'
-          ? parsed.enableDeepGrammar
-          : DEFAULT_ENGINE_PREFERENCES.enableDeepGrammar,
+      grammarAuditUseAi:
+        typeof parsed.grammarAuditUseAi === 'boolean'
+          ? parsed.grammarAuditUseAi
+          : typeof parsed.enableDeepGrammar === 'boolean'
+            ? parsed.enableDeepGrammar
+            : DEFAULT_ENGINE_PREFERENCES.grammarAuditUseAi,
+      grammarAuditSkipQuotes:
+        typeof parsed.grammarAuditSkipQuotes === 'boolean'
+          ? parsed.grammarAuditSkipQuotes
+          : DEFAULT_ENGINE_PREFERENCES.grammarAuditSkipQuotes,
+      enableSmartTriage:
+        typeof parsed.enableSmartTriage === 'boolean'
+          ? parsed.enableSmartTriage
+          : DEFAULT_ENGINE_PREFERENCES.enableSmartTriage,
       enableParagraphImprovement:
         typeof parsed.enableParagraphImprovement === 'boolean'
           ? parsed.enableParagraphImprovement
@@ -62,13 +79,20 @@ export function loadEnginePreferences(): EnginePreferences {
       preferredProvider:
         parsed.preferredProvider === 'auto' ||
         parsed.preferredProvider === 'gemini' ||
-        parsed.preferredProvider === 'openai_compatible'
+        parsed.preferredProvider === 'ollama_gec'
           ? parsed.preferredProvider
           : DEFAULT_ENGINE_PREFERENCES.preferredProvider,
       enableProviderFallback:
         typeof parsed.enableProviderFallback === 'boolean'
           ? parsed.enableProviderFallback
           : DEFAULT_ENGINE_PREFERENCES.enableProviderFallback,
+      lateSourceWarningCentury:
+        typeof parsed.lateSourceWarningCentury === 'number' &&
+        VALID_CENTURY_THRESHOLDS.has(
+          parsed.lateSourceWarningCentury as LateSourceCenturyThreshold
+        )
+          ? (parsed.lateSourceWarningCentury as LateSourceCenturyThreshold)
+          : DEFAULT_ENGINE_PREFERENCES.lateSourceWarningCentury,
     };
     return cachedPrefs;
   } catch {

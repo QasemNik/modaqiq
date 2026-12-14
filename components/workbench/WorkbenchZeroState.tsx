@@ -1,18 +1,36 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Upload, FileText, BookOpenCheck, Download } from 'lucide-react';
+import { Upload, FileText, ScanText, FolderClock, Trash2, Clock } from 'lucide-react';
+import { WorkspaceDocumentSummary } from '@/lib/session-storage';
 
 interface WorkbenchZeroStateProps {
   onFileSelected: (file: File) => void;
-  onLoadSampleDocument: () => void;
-  onDownloadSampleRaw: () => void;
+  onGoToOcr: () => void;
+  recentDocuments?: WorkspaceDocumentSummary[];
+  onOpenRecentDocument?: (docId: string) => void;
+  onDeleteRecentDocument?: (docId: string) => void;
+}
+
+function formatSavedDate(timestamp: number): string {
+  try {
+    return new Intl.DateTimeFormat('ar-EG', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(timestamp));
+  } catch {
+    return '';
+  }
 }
 
 export default function WorkbenchZeroState({
   onFileSelected,
-  onLoadSampleDocument,
-  onDownloadSampleRaw,
+  onGoToOcr,
+  recentDocuments = [],
+  onOpenRecentDocument,
+  onDeleteRecentDocument,
 }: WorkbenchZeroStateProps) {
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -78,26 +96,96 @@ export default function WorkbenchZeroState({
               }}
             />
           </label>
-
           <button
             type="button"
-            onClick={onLoadSampleDocument}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-[#0F5C4D] bg-[#ECF6F3] hover:bg-[#DDEEE8] transition-colors whitespace-nowrap"
+            onClick={onGoToOcr}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
           >
-            <BookOpenCheck className="h-4 w-4 shrink-0" />
-            <span>تجربة بمستند تراثي نموذجي</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onDownloadSampleRaw}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-[#3B4A44] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
-          >
-            <Download className="h-4 w-4 shrink-0" />
-            <span>تحميل النموذج الخام للتجربة</span>
+            <ScanText className="h-4 w-4 shrink-0 text-[#0F5C4D]" />
+            <span>استخراج من PDF أو صورة (OCR)</span>
           </button>
         </div>
       </div>
+
+      {/* Multi-Document / Chapter History (IndexedDB) */}
+      {recentDocuments.length > 0 && onOpenRecentDocument && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#18231F]">
+            <FolderClock className="h-4 w-4 text-[#0F5C4D]" />
+            <span>متابعة الفصول والمستندات الأخيرة ({recentDocuments.length})</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {recentDocuments.map((doc) => (
+              <div
+                key={doc.id}
+                className="p-4 rounded-xl border border-[#E1E5DF] bg-[#FFFFFF] hover:border-[#0F5C4D]/60 transition-colors flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenRecentDocument(doc.id)}
+                    className="text-right min-w-0 flex-1 group"
+                  >
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-[#0F5C4D] shrink-0" />
+                      <span
+                        className="text-sm font-bold text-[#18231F] group-hover:text-[#0F5C4D] truncate"
+                        title={doc.fileName}
+                      >
+                        {doc.fileName}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#5C6B65] mt-1 tabular-nums">
+                      <span>{doc.wordCount.toLocaleString('ar-EG')} كلمة</span>
+                      <span>·</span>
+                      <span>نحو {doc.estimatedPages} صفحة</span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {formatSavedDate(doc.savedAt)}
+                      </span>
+                    </div>
+                  </button>
+
+                  {onDeleteRecentDocument && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRecentDocument(doc.id)}
+                      title="حذف من السجل المحلي"
+                      aria-label={`حذف ${doc.fileName}`}
+                      className="p-1.5 rounded-lg text-[#7C8B84] hover:text-[#991B1B] hover:bg-[#FEF2F2] transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex-1 flex items-center gap-2">
+                    <div className="flex-1 h-1.5 rounded-full bg-[#E6EBE4] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#0F5C4D]"
+                        style={{ width: `${doc.reviewPercent}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#0F5C4D] tabular-nums">
+                      {doc.reviewPercent}%
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenRecentDocument(doc.id)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold text-[#0F5C4D] bg-[#F2F8F6] border border-[#C5E2DA] hover:bg-[#E4F2EE] transition-colors shrink-0"
+                  >
+                    استكمال التحرير
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Clean 3-column Capability Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-4 border-t border-[#E1E5DF]">

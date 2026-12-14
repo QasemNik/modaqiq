@@ -1,13 +1,26 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  FileText,
-  Sparkles,
-  FileSpreadsheet,
   AlertCircle,
-  SlidersHorizontal,
+  BookOpenCheck,
+  FileSpreadsheet,
+  FileText,
+  FolderClock,
+  GitCompareArrows,
+  Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Redo2,
+  Replace,
+  Scale,
   Settings2,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Undo2,
 } from 'lucide-react';
 import {
   CATEGORY_META,
@@ -18,23 +31,32 @@ import {
   ExportMode,
   ParagraphImprovementState,
   ProofreadProgress,
+  WordPreviewMode,
 } from '@/lib/types';
+import { SmartFindMatch } from '@/lib/book-tools';
+import { WorkspaceDocumentSummary } from '@/lib/session-storage';
 import { ComplianceCheckItem } from '@/lib/compliance-audit';
 import WorkbenchZeroState from './workbench/WorkbenchZeroState';
 import ComplianceChecklistPanel from './workbench/ComplianceChecklistPanel';
-import ParagraphCard from './workbench/ParagraphCard';
+import ParagraphNavigatorSidebar from './workbench/ParagraphNavigatorSidebar';
+import WordPageSimulator from './workbench/WordPageSimulator';
 import EditsInspectorPanel from './workbench/EditsInspectorPanel';
+import BookToolsModal, { BookToolsTab } from './workbench/BookToolsModal';
+import RecentDocumentsDrawer from './workbench/RecentDocumentsDrawer';
 
 interface DocumentWorkbenchProps {
   document: EditorialDocument | null;
   edits: EditorialEdit[];
   progress: ProofreadProgress;
+  grammarAuditProgress: ProofreadProgress;
   exportMode: ExportMode;
   onChangeExportMode: (mode: ExportMode) => void;
   enforceLotusFont: boolean;
   onToggleEnforceLotusFont: (val: boolean) => void;
   appendSourcesTable: boolean;
   onToggleAppendSourcesTable: (val: boolean) => void;
+  embedGrammarComments: boolean;
+  onToggleEmbedGrammarComments: (val: boolean) => void;
   sourcesCount: number;
   complianceChecks: ComplianceCheckItem[];
   useAiProofreading: boolean;
@@ -42,27 +64,62 @@ interface DocumentWorkbenchProps {
   enableParagraphImprovement: boolean;
   onToggleParagraphImprovement: (val: boolean) => void;
   paragraphImprovements: Record<string, ParagraphImprovementState>;
+  auditingGrammarParagraphId: string | null;
+  glossaryCount: number;
   onImproveParagraph: (paragraphId: string) => void;
+  onAuditParagraphGrammar: (paragraphId: string) => void;
+  onStandardizeFootnote: (paragraphId: string) => void;
   onApplyParagraphImprovement: (paragraphId: string) => void;
   onDismissParagraphImprovement: (paragraphId: string) => void;
   enabledCategories: EditCategory[];
   onToggleCategory: (cat: EditCategory) => void;
   onFileSelected: (file: File) => void;
-  onLoadSampleDocument: () => void;
-  onDownloadSampleRaw: () => void;
   onRunProofreading: () => void;
+  onCancelProofreading: () => void;
+  onRunGrammarAudit: () => void;
+  onCancelGrammarAudit: () => void;
+  onVerifyQuranTanzil: () => void;
+  isVerifyingQuran: boolean;
   onUpdateEditStatus: (editId: string, status: EditStatus) => void;
   onBulkUpdateStatus: (status: EditStatus, category?: EditCategory) => void;
+  onBulkUpdateByRule: (ruleName: string, status: EditStatus) => void;
+  onAddTermToGlossaryFromEdit: (editId: string) => void;
+  canUndo: boolean;
+  undoLabel?: string;
+  onUndoLastAction: () => void;
+  canRedo: boolean;
+  redoLabel?: string;
+  onRedoLastAction: () => void;
   onManualEditParagraph: (paragraphId: string, newText: string) => void;
-  onExportDocx: () => void;
+  onExportDocx: (modeOverride?: ExportMode) => void;
   onExportAuditReport: () => void;
   onGoToRules: () => void;
   onGoToSourcesTable: () => void;
   onGoToSettings: () => void;
+  onGoToOcr: () => void;
   isExporting: boolean;
+  recentDocuments: WorkspaceDocumentSummary[];
+  activeDocumentId: string | null;
+  loadingRecentDocId: string | null;
+  onOpenRecentDocument: (docId: string) => void;
+  onDeleteRecentDocument: (docId: string) => void;
+  onApplySmartReplace: (matches: SmartFindMatch[], ruleLabel: string) => void;
 }
 
-const ALL_CATEGORIES: EditCategory[] = [
+// General proofreading scope (excludes 'grammar' — Nahw/Sarf now runs as a dedicated 3-layer audit)
+const GENERAL_SCOPE_CATEGORIES: EditCategory[] = [
+  'quran',
+  'hadith',
+  'footnote',
+  'spelling',
+  'punctuation',
+  'phrase',
+  'style',
+  'custom',
+];
+
+// Inspector filter includes 'grammar' so users can filter & review all Nahw/Sarf warnings
+const INSPECTOR_CATEGORIES: EditCategory[] = [
   'quran',
   'hadith',
   'footnote',
@@ -74,16 +131,21 @@ const ALL_CATEGORIES: EditCategory[] = [
   'custom',
 ];
 
+type MobilePane = 'word' | 'paragraphs' | 'edits';
+
 export default function DocumentWorkbench({
   document,
   edits,
   progress,
+  grammarAuditProgress,
   exportMode,
   onChangeExportMode,
   enforceLotusFont,
   onToggleEnforceLotusFont,
   appendSourcesTable,
   onToggleAppendSourcesTable,
+  embedGrammarComments,
+  onToggleEmbedGrammarComments,
   sourcesCount,
   complianceChecks,
   useAiProofreading,
@@ -91,93 +153,338 @@ export default function DocumentWorkbench({
   enableParagraphImprovement,
   onToggleParagraphImprovement,
   paragraphImprovements,
+  auditingGrammarParagraphId,
+  glossaryCount,
   onImproveParagraph,
+  onAuditParagraphGrammar,
+  onStandardizeFootnote,
   onApplyParagraphImprovement,
   onDismissParagraphImprovement,
   enabledCategories,
   onToggleCategory,
   onFileSelected,
-  onLoadSampleDocument,
-  onDownloadSampleRaw,
   onRunProofreading,
+  onCancelProofreading,
+  onRunGrammarAudit,
+  onCancelGrammarAudit,
+  onVerifyQuranTanzil,
+  isVerifyingQuran,
   onUpdateEditStatus,
   onBulkUpdateStatus,
+  onBulkUpdateByRule,
+  onAddTermToGlossaryFromEdit,
+  canUndo,
+  undoLabel,
+  onUndoLastAction,
+  canRedo,
+  redoLabel,
+  onRedoLastAction,
   onManualEditParagraph,
   onExportDocx,
   onExportAuditReport,
   onGoToRules,
   onGoToSourcesTable,
   onGoToSettings,
+  onGoToOcr,
   isExporting,
+  recentDocuments,
+  activeDocumentId,
+  loadingRecentDocId,
+  onOpenRecentDocument,
+  onDeleteRecentDocument,
+  onApplySmartReplace,
 }: DocumentWorkbenchProps) {
   const [selectedParagraphId, setSelectedParagraphId] = useState<string | null>(null);
   const [filterCategory, setFilterCategory] = useState<EditCategory | 'all'>('all');
   const [filterStatus, setFilterStatus] = useState<EditStatus | 'all'>('all');
+  const [filterRuleName, setFilterRuleName] = useState<string | 'all'>('all');
+  const [activeEditId, setActiveEditId] = useState<string | null>(null);
+  const [wordPreviewMode, setWordPreviewMode] =
+    useState<WordPreviewMode>('track_changes');
 
-  const editCountsByParagraph = useMemo(() => {
-    const map = new Map<string, { total: number; accepted: number }>();
-    for (const edit of edits) {
-      const current = map.get(edit.paragraphId) ?? { total: 0, accepted: 0 };
-      current.total += 1;
-      if (edit.status === 'accepted') current.accepted += 1;
-      map.set(edit.paragraphId, current);
-    }
-    return map;
-  }, [edits]);
+  // Book tools & multi-document history modals
+  const [bookToolsModal, setBookToolsModal] = useState<{
+    open: boolean;
+    tab: BookToolsTab;
+  }>({ open: false, tab: 'find_replace' });
+  const [isRecentDrawerOpen, setIsRecentDrawerOpen] = useState(false);
+
+  // Collapsible desktop sidebars
+  const [isNavigatorOpen, setIsNavigatorOpen] = useState(true);
+  const [isInspectorOpen, setIsInspectorOpen] = useState(true);
+
+  // Mobile-first pane switcher
+  const [mobilePane, setMobilePane] = useState<MobilePane>('word');
 
   const filteredEdits = useMemo(() => {
     return edits.filter((e) => {
       if (selectedParagraphId && e.paragraphId !== selectedParagraphId) return false;
       if (filterCategory !== 'all' && e.category !== filterCategory) return false;
       if (filterStatus !== 'all' && e.status !== filterStatus) return false;
+      if (filterRuleName !== 'all' && e.ruleName !== filterRuleName) return false;
       return true;
     });
-  }, [edits, selectedParagraphId, filterCategory, filterStatus]);
+  }, [edits, selectedParagraphId, filterCategory, filterStatus, filterRuleName]);
+
+  const effectiveActiveEditId = useMemo(() => {
+    if (activeEditId && filteredEdits.some((e) => e.id === activeEditId)) {
+      return activeEditId;
+    }
+    return filteredEdits[0]?.id ?? null;
+  }, [activeEditId, filteredEdits]);
+
+  const handleSelectActiveEdit = useCallback(
+    (editId: string, paragraphId: string) => {
+      setActiveEditId(editId);
+      setSelectedParagraphId(paragraphId);
+    },
+    []
+  );
+
+  // Microsoft Word-style Ctrl+H / Cmd+H shortcut to open Smart Find & Replace immediately
+  useEffect(() => {
+    if (!document) return;
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setBookToolsModal({ open: true, tab: 'find_replace' });
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [document]);
+
+  // Rapid editorial keyboard workflow: J/K (navigate), A (accept), R (reject), G (add to glossary), U (pending), Esc (clear)
+  useEffect(() => {
+    if (
+      !document ||
+      filteredEdits.length === 0 ||
+      bookToolsModal.open ||
+      isRecentDrawerOpen
+    ) {
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      const currentIdx = filteredEdits.findIndex((item) => item.id === effectiveActiveEditId);
+      const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+      const activeEdit = filteredEdits[safeIdx];
+
+      if (key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = filteredEdits[(safeIdx + 1) % filteredEdits.length];
+        if (next) {
+          setActiveEditId(next.id);
+          setSelectedParagraphId(next.paragraphId);
+        }
+        return;
+      }
+
+      if (key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev =
+          filteredEdits[(safeIdx - 1 + filteredEdits.length) % filteredEdits.length];
+        if (prev) {
+          setActiveEditId(prev.id);
+          setSelectedParagraphId(prev.paragraphId);
+        }
+        return;
+      }
+
+      if (!activeEdit) return;
+
+      if (key === 'a') {
+        if (activeEdit.isVerified) return;
+        const canAccept =
+          !activeEdit.isGrammarWarning ||
+          (!activeEdit.isAdvisory &&
+            Boolean(activeEdit.suggested) &&
+            activeEdit.suggested !== activeEdit.original);
+        if (!canAccept) return;
+        e.preventDefault();
+        onUpdateEditStatus(activeEdit.id, 'accepted');
+        const nextAfter = filteredEdits[safeIdx + 1];
+        if (nextAfter) {
+          setActiveEditId(nextAfter.id);
+          setSelectedParagraphId(nextAfter.paragraphId);
+        }
+        return;
+      }
+
+      if (key === 'r') {
+        if (activeEdit.isVerified) return;
+        e.preventDefault();
+        onUpdateEditStatus(activeEdit.id, 'rejected');
+        const nextAfter = filteredEdits[safeIdx + 1];
+        if (nextAfter) {
+          setActiveEditId(nextAfter.id);
+          setSelectedParagraphId(nextAfter.paragraphId);
+        }
+        return;
+      }
+
+      if (key === 'u') {
+        if (activeEdit.isVerified) return;
+        if (activeEdit.status !== 'pending') {
+          e.preventDefault();
+          onUpdateEditStatus(activeEdit.id, 'pending');
+        }
+        return;
+      }
+
+      if (key === 'g') {
+        if (
+          !activeEdit.isVerified &&
+          !activeEdit.isEmptyEnterCleanup &&
+          activeEdit.original.trim().length >= 2
+        ) {
+          e.preventDefault();
+          onAddTermToGlossaryFromEdit(activeEdit.id);
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (filterRuleName !== 'all') {
+          setFilterRuleName('all');
+        } else if (selectedParagraphId) {
+          setSelectedParagraphId(null);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    document,
+    filteredEdits,
+    effectiveActiveEditId,
+    filterRuleName,
+    selectedParagraphId,
+    bookToolsModal.open,
+    isRecentDrawerOpen,
+    onUpdateEditStatus,
+    onAddTermToGlossaryFromEdit,
+  ]);
 
   const stats = useMemo(() => {
     let accepted = 0;
     let rejected = 0;
     let pending = 0;
+    let pendingGrammarWarnings = 0;
+    let verifiedQuran = 0;
     for (const e of edits) {
+      if (e.isVerified) {
+        verifiedQuran++;
+        continue;
+      }
       if (e.status === 'accepted') accepted++;
       else if (e.status === 'rejected') rejected++;
-      else pending++;
+      else {
+        pending++;
+        if (e.isGrammarWarning) pendingGrammarWarnings++;
+      }
     }
+    const actionableTotal = accepted + rejected + pending;
     const modifiedParagraphs = document
       ? document.paragraphs.filter((p) => p.rawText !== p.editedText).length
       : 0;
-    return { accepted, rejected, pending, modifiedParagraphs };
+    return {
+      actionableTotal,
+      accepted,
+      rejected,
+      pending,
+      verifiedQuran,
+      pendingGrammarWarnings,
+      modifiedParagraphs,
+    };
   }, [edits, document]);
 
-  const handleToggleSelectParagraph = useCallback((paragraphId: string) => {
+  const handleSelectParagraphFromNavigator = useCallback(
+    (paragraphId: string | null) => {
+      setSelectedParagraphId(paragraphId);
+      if (paragraphId) {
+        setMobilePane('word');
+      }
+    },
+    []
+  );
+
+  const handleSelectParagraphFromWord = useCallback((paragraphId: string) => {
     setSelectedParagraphId((prev) => (prev === paragraphId ? null : paragraphId));
+  }, []);
+
+  const handleSelectParagraphFromInspector = useCallback((paragraphId: string) => {
+    setSelectedParagraphId(paragraphId);
+    setMobilePane('word');
   }, []);
 
   const handleComplianceCategoryFilter = useCallback((cat: EditCategory) => {
     setFilterCategory(cat);
     setSelectedParagraphId(null);
+    setIsInspectorOpen(true);
+    setMobilePane('edits');
   }, []);
 
   if (!document) {
     return (
       <WorkbenchZeroState
         onFileSelected={onFileSelected}
-        onLoadSampleDocument={onLoadSampleDocument}
-        onDownloadSampleRaw={onDownloadSampleRaw}
+        onGoToOcr={onGoToOcr}
+        recentDocuments={recentDocuments}
+        onOpenRecentDocument={onOpenRecentDocument}
+        onDeleteRecentDocument={onDeleteRecentDocument}
       />
     );
   }
 
   const progressPct =
     progress.totalParagraphs > 0
-      ? Math.min(100, Math.round((progress.processedParagraphs / progress.totalParagraphs) * 100))
+      ? Math.min(
+          100,
+          Math.round((progress.processedParagraphs / progress.totalParagraphs) * 100)
+        )
       : 0;
 
+  const grammarProgressPct =
+    grammarAuditProgress.totalParagraphs > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (grammarAuditProgress.processedParagraphs /
+              grammarAuditProgress.totalParagraphs) *
+              100
+          )
+        )
+      : 0;
+
+  const desktopGridClass =
+    isNavigatorOpen && isInspectorOpen
+      ? 'lg:grid-cols-[260px_minmax(0,1fr)_320px] xl:grid-cols-[280px_minmax(0,1fr)_350px]'
+      : isNavigatorOpen && !isInspectorOpen
+        ? 'lg:grid-cols-[280px_minmax(0,1fr)]'
+        : !isNavigatorOpen && isInspectorOpen
+          ? 'lg:grid-cols-[minmax(0,1fr)_350px]'
+          : 'lg:grid-cols-1';
+
   return (
-    <div className="space-y-5">
-      {/* Document Metadata & Controls Toolbar */}
-      <div className="bg-[#FFFFFF] border border-[#E1E5DF] rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4">
+      {/* Top Proofreading Control Ribbon («بدء التدقيق التحريري» always at the top) */}
+      <div className="bg-[#FFFFFF] border border-[#E1E5DF] rounded-xl p-4 lg:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3.5">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 text-base font-bold text-[#18231F]">
               <FileText className="h-4 w-4 text-[#0F5C4D] shrink-0" />
@@ -207,18 +514,167 @@ export default function DocumentWorkbench({
                   </button>
                 </>
               )}
+              {glossaryCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={onGoToSettings}
+                    className="text-[#1D4ED8] font-medium hover:underline"
+                  >
+                    معجم الكتاب ({glossaryCount})
+                  </button>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>
-                {edits.length > 0
-                  ? `${edits.length} ملاحظة (${stats.accepted} مقبول / ${stats.pending} قيد المراجعة / ${stats.rejected} مرفوض)`
-                  : useAiProofreading
-                    ? 'الوضع الهجين (القواعد + الذكاء الاصطناعي)'
-                    : 'الوضع الأوفلاين (القواعد المحلية فقط)'}
+                {stats.actionableTotal > 0
+                  ? `${stats.actionableTotal} ملاحظة (${stats.accepted} مقبول / ${stats.pending} قيد المراجعة / ${stats.rejected} مرفوض)${
+                      stats.verifiedQuran > 0
+                        ? ` · ${stats.verifiedQuran} آية مطابقة`
+                        : ''
+                    }`
+                  : stats.verifiedQuran > 0
+                    ? `${stats.verifiedQuran} آية مطابقة للمصحف المحلي`
+                    : useAiProofreading
+                      ? 'الوضع الهجين (القواعد + الذكاء الاصطناعي)'
+                      : 'الوضع الأوفلاين (القواعد المحلية فقط)'}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Primary Top Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onRunProofreading}
+              disabled={progress.running || grammarAuditProgress.running}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B493D] disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {progress.running
+                  ? 'جارٍ التدقيق التحريري...'
+                  : edits.some((e) => !e.isGrammarWarning)
+                    ? 'إعادة التدقيق التحريري'
+                    : 'بدء التدقيق التحريري'}
+              </span>
+            </button>
+
+            {progress.running && (
+              <button
+                type="button"
+                onClick={onCancelProofreading}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] transition-colors whitespace-nowrap"
+              >
+                <Square className="h-3 w-3 fill-current shrink-0" />
+                <span>إيقاف التدقيق</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onRunGrammarAudit}
+              disabled={grammarAuditProgress.running || progress.running}
+              title="فحص مستقل للنحو والصرف (طبقة أوفلاين + طبقة ذكاء اصطناعي + حماية الآيات والروايات) يُصدر تنبيهات دون تعديل النص تلقائياً"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              {grammarAuditProgress.running ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              ) : (
+                <Scale className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>
+                {grammarAuditProgress.running
+                  ? 'جارٍ فحص الصرف والنحو...'
+                  : 'فحص الصرف والنحو'}
+              </span>
+            </button>
+
+            {grammarAuditProgress.running && (
+              <button
+                type="button"
+                onClick={onCancelGrammarAudit}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] transition-colors whitespace-nowrap"
+              >
+                <Square className="h-3 w-3 fill-current shrink-0" />
+                <span>إيقاف الفحص</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onVerifyQuranTanzil}
+              disabled={isVerifyingQuran || progress.running || grammarAuditProgress.running}
+              title="كشف الآيات القرآنية في كامل النص ومطابقتها حرفياً مع قاعدة بيانات المصحف المحلية المعتمدة"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-[#0F5C4D] bg-[#F2F8F6] border border-[#C5E2DA] hover:bg-[#E4F2EE] disabled:opacity-60 transition-colors whitespace-nowrap"
+            >
+              {isVerifyingQuran ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              ) : (
+                <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>
+                {isVerifyingQuran ? 'جارٍ كشف وتحقيق الآيات...' : 'كشف وتحقيق الآيات (المصحف المحلي)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBookToolsModal({ open: true, tab: 'find_replace' })}
+              title="بحث واستبدال ذكي في كامل الكتاب (Ctrl+H) مع تجاهل التشكيل وحماية الآيات ﴿ ﴾ والروايات « » ودعم Regex"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
+            >
+              <Replace className="h-3.5 w-3.5 shrink-0 text-[#0F5C4D]" />
+              <span>بحث واستبدال ذكي</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBookToolsModal({ open: true, tab: 'consistency' })}
+              title="فحص اتساق الرسم الإملائي وإحالات الهوامش في كامل الكتاب"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
+            >
+              <GitCompareArrows className="h-3.5 w-3.5 shrink-0 text-[#0F5C4D]" />
+              <span>مراجعة الاتساق</span>
+            </button>
+
+            {recentDocuments.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsRecentDrawerOpen(true)}
+                title="التنقّل بين فصول ومستندات الكتاب المحفوظة محلياً"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
+              >
+                <FolderClock className="h-3.5 w-3.5 shrink-0 text-[#0F5C4D]" />
+                <span>الفصول ({recentDocuments.length})</span>
+              </button>
+            )}
+
+            {canUndo && (
+              <button
+                type="button"
+                onClick={onUndoLastAction}
+                title={undoLabel ? `تراجع عن: ${undoLabel} (Ctrl+Z)` : 'تراجع عن آخر إجراء (Ctrl+Z)'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] transition-colors whitespace-nowrap"
+              >
+                <Undo2 className="h-3.5 w-3.5 shrink-0" />
+                <span>تراجع</span>
+              </button>
+            )}
+
+            {canRedo && (
+              <button
+                type="button"
+                onClick={onRedoLastAction}
+                title={redoLabel ? `إعادة: ${redoLabel} (Ctrl+Y)` : 'إعادة آخر إجراء (Ctrl+Y)'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#0F5C4D] bg-[#F2F8F6] border border-[#C5E2DA] hover:bg-[#E4F2EE] transition-colors whitespace-nowrap"
+              >
+                <Redo2 className="h-3.5 w-3.5 shrink-0" />
+                <span>إعادة</span>
+              </button>
+            )}
+
             <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#E1E5DF] bg-[#F8F9F7] text-xs font-medium text-[#18231F] cursor-pointer select-none whitespace-nowrap">
               <input
                 type="checkbox"
@@ -226,7 +682,7 @@ export default function DocumentWorkbench({
                 onChange={(e) => onToggleAiProofreading(e.target.checked)}
                 className="accent-[#0F5C4D] h-3.5 w-3.5"
               />
-              <span>التدقيق الذكي (النحو والصرف)</span>
+              <span>التدقيق الذكي (السياق والأسلوب)</span>
             </label>
 
             <label
@@ -241,7 +697,7 @@ export default function DocumentWorkbench({
                 onChange={(e) => onToggleParagraphImprovement(e.target.checked)}
                 className="accent-[#6D28D9] h-3.5 w-3.5 disabled:opacity-40"
               />
-              <span>اقتراح تحسين صياغة الفقرات</span>
+              <span>تحسين صياغة الفقرات</span>
             </label>
 
             <button
@@ -254,29 +710,62 @@ export default function DocumentWorkbench({
               <span className="hidden sm:inline">المحرّك</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onRunProofreading}
-              disabled={progress.running}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#0F5C4D] hover:bg-[#0B493D] disabled:opacity-60 transition-colors whitespace-nowrap"
-            >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {progress.running
-                  ? 'جارٍ التدقيق التحريري...'
-                  : edits.length > 0
-                    ? 'إعادة تشغيل التدقيق'
-                    : 'بدء التدقيق التحريري'}
-              </span>
-            </button>
+            {/* Desktop Sidebar Collapse/Expand Controls */}
+            <div className="hidden lg:inline-flex items-center gap-1 pr-2 mr-1 border-r border-[#E1E5DF]">
+              <button
+                type="button"
+                onClick={() => setIsNavigatorOpen((v) => !v)}
+                title={
+                  isNavigatorOpen
+                    ? 'إخفاء قائمة معاينة الفقرات'
+                    : 'إظهار قائمة معاينة الفقرات'
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                  isNavigatorOpen
+                    ? 'bg-[#F2F8F6] border-[#C5E2DA] text-[#0F5C4D]'
+                    : 'bg-[#FFFFFF] border-[#D4DCD1] text-[#5C6B65] hover:text-[#18231F]'
+                }`}
+              >
+                {isNavigatorOpen ? (
+                  <PanelRightClose className="h-3.5 w-3.5" />
+                ) : (
+                  <PanelRightOpen className="h-3.5 w-3.5" />
+                )}
+                <span>الفقرات</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsInspectorOpen((v) => !v)}
+                title={
+                  isInspectorOpen
+                    ? 'إخفاء سجل التعديلات'
+                    : 'إظهار سجل التعديلات'
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                  isInspectorOpen
+                    ? 'bg-[#F2F8F6] border-[#C5E2DA] text-[#0F5C4D]'
+                    : 'bg-[#FFFFFF] border-[#D4DCD1] text-[#5C6B65] hover:text-[#18231F]'
+                }`}
+              >
+                {isInspectorOpen ? (
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                ) : (
+                  <PanelLeftOpen className="h-3.5 w-3.5" />
+                )}
+                <span>التعديلات</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Category Scope & Export Options */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECEFE9]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-[#5C6B65] ml-1.5">نطاق التدقيق:</span>
-            {ALL_CATEGORIES.map((cat) => {
+            <span className="text-xs font-medium text-[#5C6B65] ml-1.5">
+              نطاق التدقيق العام:
+            </span>
+            {GENERAL_SCOPE_CATEGORIES.map((cat) => {
               const active = enabledCategories.includes(cat);
               return (
                 <button
@@ -348,7 +837,21 @@ export default function DocumentWorkbench({
                 disabled={sourcesCount === 0}
                 className="accent-[#0F5C4D] h-3.5 w-3.5 disabled:opacity-40"
               />
-              <span>إدراج جدول المصادر في نهاية Word ({sourcesCount})</span>
+              <span>جدول المصادر ({sourcesCount})</span>
+            </label>
+
+            <label
+              title="تضمين تنبيهات الصرف والنحو غير المطبّقة كتعليقات جانبية (Word Comments) دون تغيير النص الأصلي"
+              className="inline-flex items-center gap-1.5 text-xs text-[#1D4ED8] font-medium cursor-pointer select-none whitespace-nowrap"
+            >
+              <input
+                type="checkbox"
+                checked={embedGrammarComments}
+                onChange={(e) => onToggleEmbedGrammarComments(e.target.checked)}
+                disabled={stats.pendingGrammarWarnings === 0}
+                className="accent-[#1D4ED8] h-3.5 w-3.5 disabled:opacity-40"
+              />
+              <span>تعليقات الصرف والنحو ({stats.pendingGrammarWarnings})</span>
             </label>
 
             <button
@@ -370,7 +873,7 @@ export default function DocumentWorkbench({
               <span>
                 {progress.stage === 'rules'
                   ? 'المرحلة 1 من 2: تطبيق محرّك القواعد القطعية والقواعد المخصّصة (محلياً)...'
-                  : `المرحلة 2 من 2: التدقيق الذكي للنحو والصرف والآيات والأحاديث (الدفعة ${progress.currentChunk} من ${progress.totalChunks})...`}
+                  : `المرحلة 2 من 2: التدقيق التحريري الذكي للسياق والأسلوب (الدفعة ${progress.currentChunk} من ${progress.totalChunks})...`}
               </span>
               <span className="font-mono tabular-nums">{progressPct}%</span>
             </div>
@@ -378,6 +881,25 @@ export default function DocumentWorkbench({
               <div
                 className="h-full bg-[#0F5C4D] transition-all duration-300"
                 style={{ width: `${Math.max(12, progressPct)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {grammarAuditProgress.running && (
+          <div className="pt-2 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#1E40AF]">
+              <span>
+                {grammarAuditProgress.stage === 'rules'
+                  ? 'الطبقة 1: الفحص الصرفي والنحوي القطعي المحلي (أوفلاين)...'
+                  : `الطبقة 2: الفحص الصرفي والنحوي الذكي المستقل (الدفعة ${grammarAuditProgress.currentChunk} من ${grammarAuditProgress.totalChunks})...`}
+              </span>
+              <span className="font-mono tabular-nums">{grammarProgressPct}%</span>
+            </div>
+            <div className="h-1.5 w-full bg-[#DBEAFE] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#1D4ED8] transition-all duration-300"
+                style={{ width: `${Math.max(12, grammarProgressPct)}%` }}
               />
             </div>
           </div>
@@ -396,6 +918,21 @@ export default function DocumentWorkbench({
             </div>
           </div>
         )}
+
+        {grammarAuditProgress.stage === 'error' &&
+          grammarAuditProgress.errorMessage && (
+            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold">تنبيه أثناء فحص الصرف والنحو الذكي</div>
+                <div>{grammarAuditProgress.errorMessage}</div>
+                <div className="text-[#7F1D1D]/80">
+                  ملاحظة: تم حفظ تنبيهات الطبقة الأولى (الأوفلاين) بنجاح ويمكنك مراجعتها أو تبديل
+                  المزوّد من «إعدادات المحرّك».
+                </div>
+              </div>
+            </div>
+          )}
       </div>
 
       {/* Live PDF Stylebook Compliance Checklist */}
@@ -405,68 +942,187 @@ export default function DocumentWorkbench({
         onOpenSourcesTable={onGoToSourcesTable}
       />
 
-      {/* Main Split Editorial Workbench */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <section className="xl:col-span-7 bg-[#FFFFFF] border border-[#E1E5DF] rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#E1E5DF] bg-[#FAFBF9] flex items-center justify-between gap-3">
-            <div className="text-sm font-semibold text-[#18231F]">
-              معاينة المستند والفقرات ({document.paragraphs.length})
-            </div>
-            <div className="text-xs text-[#5C6B65] tabular-nums">
-              {stats.modifiedParagraphs} فقرة معدّلة
-              {selectedParagraphId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedParagraphId(null)}
-                  className="mr-3 text-[#0F5C4D] font-medium hover:underline"
-                >
-                  عرض جميع الملاحظات
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="divide-y divide-[#ECEFE9] max-h-[68vh] overflow-y-auto">
-            {document.paragraphs.map((p, index) => {
-              const counts = editCountsByParagraph.get(p.id);
-              return (
-                <ParagraphCard
-                  key={p.id}
-                  paragraph={p}
-                  index={index}
-                  totalEditsCount={counts?.total ?? 0}
-                  acceptedEditsCount={counts?.accepted ?? 0}
-                  isSelected={selectedParagraphId === p.id}
-                  improvementState={paragraphImprovements[p.id]}
-                  onSelect={handleToggleSelectParagraph}
-                  onManualEdit={onManualEditParagraph}
-                  onImproveParagraph={onImproveParagraph}
-                  onApplyImprovement={onApplyParagraphImprovement}
-                  onDismissImprovement={onDismissParagraphImprovement}
-                />
-              );
-            })}
-          </div>
-        </section>
-
-        <EditsInspectorPanel
-          allCategories={ALL_CATEGORIES}
-          totalEditsCount={edits.length}
-          filteredEdits={filteredEdits}
-          stats={stats}
-          filterCategory={filterCategory}
-          filterStatus={filterStatus}
-          isRunning={progress.running}
-          isExporting={isExporting}
-          onChangeFilterCategory={setFilterCategory}
-          onChangeFilterStatus={setFilterStatus}
-          onRunProofreading={onRunProofreading}
-          onUpdateEditStatus={onUpdateEditStatus}
-          onBulkUpdateStatus={onBulkUpdateStatus}
-          onSelectParagraph={setSelectedParagraphId}
-          onExportDocx={onExportDocx}
-        />
+      {/* Mobile-First Pane Switcher (< lg) */}
+      <div className="lg:hidden flex items-center gap-1 p-1 bg-[#FFFFFF] border border-[#E1E5DF] rounded-xl">
+        {(
+          [
+            { id: 'word', label: 'صفحة Word الحية' },
+            { id: 'paragraphs', label: `الفقرات (${document.paragraphs.length})` },
+            { id: 'edits', label: `التعديلات (${filteredEdits.length})` },
+          ] as Array<{ id: MobilePane; label: string }>
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMobilePane(tab.id)}
+            className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              mobilePane === tab.id
+                ? 'bg-[#0F5C4D] text-white'
+                : 'text-[#4C5C56] hover:bg-[#F1F3F0]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
+
+      {/* Mobile-First Single-Column Active Pane (< lg) */}
+      <div className="lg:hidden">
+        {mobilePane === 'word' && (
+          <WordPageSimulator
+            document={document}
+            edits={edits}
+            selectedParagraphId={selectedParagraphId}
+            previewMode={wordPreviewMode}
+            onChangePreviewMode={setWordPreviewMode}
+            paragraphImprovements={paragraphImprovements}
+            auditingGrammarParagraphId={auditingGrammarParagraphId}
+            onSelectParagraph={handleSelectParagraphFromWord}
+            onUpdateEditStatus={onUpdateEditStatus}
+            onManualEditParagraph={onManualEditParagraph}
+            onImproveParagraph={onImproveParagraph}
+            onAuditParagraphGrammar={onAuditParagraphGrammar}
+            onStandardizeFootnote={onStandardizeFootnote}
+            onApplyParagraphImprovement={onApplyParagraphImprovement}
+            onDismissParagraphImprovement={onDismissParagraphImprovement}
+          />
+        )}
+
+        {mobilePane === 'paragraphs' && (
+          <ParagraphNavigatorSidebar
+            paragraphs={document.paragraphs}
+            edits={edits}
+            selectedParagraphId={selectedParagraphId}
+            onSelectParagraph={handleSelectParagraphFromNavigator}
+          />
+        )}
+
+        {mobilePane === 'edits' && (
+          <EditsInspectorPanel
+            allCategories={INSPECTOR_CATEGORIES}
+            allEdits={edits}
+            totalEditsCount={edits.length}
+            filteredEdits={filteredEdits}
+            stats={stats}
+            filterCategory={filterCategory}
+            filterStatus={filterStatus}
+            filterRuleName={filterRuleName}
+            activeEditId={effectiveActiveEditId}
+            exportMode={exportMode}
+            isExporting={isExporting}
+            canUndo={canUndo}
+            undoLabel={undoLabel}
+            onUndoLastAction={onUndoLastAction}
+            canRedo={canRedo}
+            redoLabel={redoLabel}
+            onRedoLastAction={onRedoLastAction}
+            onChangeFilterCategory={setFilterCategory}
+            onChangeFilterStatus={setFilterStatus}
+            onChangeFilterRuleName={setFilterRuleName}
+            onSelectActiveEdit={handleSelectActiveEdit}
+            onUpdateEditStatus={onUpdateEditStatus}
+            onBulkUpdateStatus={onBulkUpdateStatus}
+            onBulkUpdateByRule={onBulkUpdateByRule}
+            onAddTermToGlossaryFromEdit={onAddTermToGlossaryFromEdit}
+            onSelectParagraph={handleSelectParagraphFromInspector}
+            onExportDocx={onExportDocx}
+          />
+        )}
+      </div>
+
+      {/* Desktop 3-Column Collapsible Editorial Workbench (lg+) */}
+      <div className={`hidden lg:grid gap-4 items-start ${desktopGridClass}`}>
+        {/* Right Collapsible Sidebar (RTL Start): «معاينة المستند والفقرات» */}
+        {isNavigatorOpen && (
+          <ParagraphNavigatorSidebar
+            paragraphs={document.paragraphs}
+            edits={edits}
+            selectedParagraphId={selectedParagraphId}
+            onSelectParagraph={handleSelectParagraphFromNavigator}
+            onCollapse={() => setIsNavigatorOpen(false)}
+          />
+        )}
+
+        {/* Center Full Simulated Microsoft Word Live Page */}
+        <WordPageSimulator
+          document={document}
+          edits={edits}
+          selectedParagraphId={selectedParagraphId}
+          previewMode={wordPreviewMode}
+          onChangePreviewMode={setWordPreviewMode}
+          paragraphImprovements={paragraphImprovements}
+          auditingGrammarParagraphId={auditingGrammarParagraphId}
+          onSelectParagraph={handleSelectParagraphFromWord}
+          onUpdateEditStatus={onUpdateEditStatus}
+          onManualEditParagraph={onManualEditParagraph}
+          onImproveParagraph={onImproveParagraph}
+          onAuditParagraphGrammar={onAuditParagraphGrammar}
+          onStandardizeFootnote={onStandardizeFootnote}
+          onApplyParagraphImprovement={onApplyParagraphImprovement}
+          onDismissParagraphImprovement={onDismissParagraphImprovement}
+        />
+
+        {/* Left Collapsible Sidebar (RTL End): «سجل التعديلات والملاحظات» */}
+        {isInspectorOpen && (
+          <EditsInspectorPanel
+            allCategories={INSPECTOR_CATEGORIES}
+            allEdits={edits}
+            totalEditsCount={edits.length}
+            filteredEdits={filteredEdits}
+            stats={stats}
+            filterCategory={filterCategory}
+            filterStatus={filterStatus}
+            filterRuleName={filterRuleName}
+            activeEditId={effectiveActiveEditId}
+            exportMode={exportMode}
+            isExporting={isExporting}
+            canUndo={canUndo}
+            undoLabel={undoLabel}
+            onUndoLastAction={onUndoLastAction}
+            canRedo={canRedo}
+            redoLabel={redoLabel}
+            onRedoLastAction={onRedoLastAction}
+            onChangeFilterCategory={setFilterCategory}
+            onChangeFilterStatus={setFilterStatus}
+            onChangeFilterRuleName={setFilterRuleName}
+            onSelectActiveEdit={handleSelectActiveEdit}
+            onUpdateEditStatus={onUpdateEditStatus}
+            onBulkUpdateStatus={onBulkUpdateStatus}
+            onBulkUpdateByRule={onBulkUpdateByRule}
+            onAddTermToGlossaryFromEdit={onAddTermToGlossaryFromEdit}
+            onSelectParagraph={handleSelectParagraphFromInspector}
+            onExportDocx={onExportDocx}
+            onCollapse={() => setIsInspectorOpen(false)}
+          />
+        )}
+      </div>
+
+      {/* Book-Wide Smart Find & Replace + Consistency Audit Modal */}
+      {bookToolsModal.open && (
+        <BookToolsModal
+          key={bookToolsModal.tab}
+          isOpen
+          initialTab={bookToolsModal.tab}
+          paragraphs={document.paragraphs}
+          onClose={() => setBookToolsModal((prev) => ({ ...prev, open: false }))}
+          onApplySmartReplace={onApplySmartReplace}
+          onJumpToParagraph={handleSelectParagraphFromInspector}
+        />
+      )}
+
+      {/* Multi-Chapter Local History Drawer */}
+      <RecentDocumentsDrawer
+        isOpen={isRecentDrawerOpen}
+        documents={recentDocuments}
+        activeDocumentId={activeDocumentId}
+        loadingDocId={loadingRecentDocId}
+        onSelectDocument={(docId) => {
+          onOpenRecentDocument(docId);
+          setIsRecentDrawerOpen(false);
+        }}
+        onDeleteDocument={onDeleteRecentDocument}
+        onClose={() => setIsRecentDrawerOpen(false)}
+      />
     </div>
   );
 }

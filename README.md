@@ -23,11 +23,12 @@
 - **تدقيق نحوي وصرفي عميق وتحسين الصياغة بالذكاء الاصطناعي (اختياري)**:
   - فحص المبتدأ والخبر، الإعراب (الرفع والنصب والجر)، تطابق صيغ الأفعال العربية مع الفاعل والسياق، والتمييز بين كلام المعصوم المشكول وكلام الراوي غير المشكول.
   - وضعان لتحسين صياغة الفقرات النثرية (تفعيل اختياري على كامل المستند + زر مستقل لكل فقرة) مع حماية صارمة للآيات القرآنية `﴿ ﴾` والأحاديث `« »`.
-- **دعم مزدوج لمزوّدي الذكاء الاصطناعي + التبديل الاحتياطي التلقائي (Fallback)**:
+- **دعم مزدوج لمزوّدي الذكاء الاصطناعي مع خصوصية افتراضية (Fallback اختياري)**:
   - يعمل مع **Google Gemini** (`@google/genai`) ومع أي خادم متوافق مع **OpenAI-Compatible** مثل **GapGPT** أو **Ollama** المحلي (أوفلاين بالكامل).
-  - إمكانية حفظ مفتاحَي الخدمتين معاً على الخادم، والتبديل بينهما بنقرة واحدة من تبويب **«إعدادات المحرّك»**، واختبار اتصال كل مزوّد على حدة.
-- **حفظ الاستايلات الأصلية وتصدير Word احترافي**:
-  - قراءة وتعديل بنية OpenXML الداخلية مباشرةً (`document.xml` و `footnotes.xml`) دون إتلاف الخطوط أو الهوامش أو العناوين.
+  - إمكانية حفظ مفتاحَي الخدمتين معاً على الخادم، والتبديل بينهما بنقرة واحدة من تبويب **«إعدادات المحرّك»**، واختبار اتصال كل مزوّد على حدة. التبديل الاحتياطي التلقائي (**Fallback**) **موقوف افتراضياً** لحماية الخصوصية ومنع إرسال النص دون قصد إلى خدمة سحابية ثانية، مع تنبيه واضح عند تفعيله.
+- **حفظ الاستايلات الأصلية وتصدير Word احترافي محافظ**:
+  - قراءة وتعديل بنية OpenXML الداخلية مباشرةً (`document.xml` و `footnotes.xml`) مع رفض صريح لأي حواشٍ تالفة أو متجاوزة للحد بدلاً من تجاهلها صامتاً.
+  - **حماية محافظة للبنى المعقّدة في Word**: لا يدعم محرّك DOCX جميع تراكيب Word المعقّدة (مثل الروابط التشعبية، الحقول، الصور/الكائنات، التعليقات، المعادلات، التغييرات المتعقّبة المسبقة، أو التنسيقات المتعددة داخل الفقرة المعدّلة نفسها)؛ وعند اكتشاف احتمال إتلاف بنية فقرة معدّلة يُوقَف تصدير `.docx` بتحذير صريح بدلاً من إنتاج ملف تالف.
   - تصدير بنظام **تعقّب التغييرات (`Track Changes`)** أو نسخة نهائية نظيفة، مع خيار توحيد خط **`Lotus Linotype` بحجم ١٤**، والإدراج التلقائي لـ **«جدول المصادر»** في نهاية ملف Word، إضافة إلى تقرير تدقيق قابل للطباعة.
 - **مقارنة دقيقة على مستوى الكلمة (`Diff`)**: عرض متجاور ومدمج للفروق بين النص الخام والنص المُصحّح مع قبول أو رفض كل تعديل فردياً أو جماعياً.
 
@@ -100,11 +101,12 @@ AI_API_KEY=""
 - **Optional Server-Side AI Linguistic Engine**:
   - Deep Arabic Nahw, Sarf, and I'rab analysis (subject/predicate, case endings, verb conjugation agreement, Ma'soom vs. narrator speech separation).
   - Dual-mode prose improvement (optional document-wide pass + on-demand per-paragraph button) with strict immutability protection for Quranic verses (`﴿ ﴾`) and Hadith (`« »`).
-- **Dual AI Providers & Automatic Fallback**:
+- **Dual AI Providers & Opt-In Privacy-First Fallback**:
   - Supports both **Google Gemini** (`@google/genai`, compatible with Gemini 2.5/3/4) and any **OpenAI-Compatible** server (**GapGPT**, OpenRouter, or 100% offline **Ollama**).
-  - Keep both providers configured on the server simultaneously, switch with one click in **Engine Settings**, test each endpoint independently, and rely on automatic fallback if one provider hits rate limits or errors.
-- **Style-Preserving OpenXML `.docx` Export**:
-  - Edits only affected paragraphs in `word/document.xml` and `word/footnotes.xml`.
+  - Keep both providers configured on the server simultaneously, switch with one click in **Engine Settings**, and test each endpoint independently. Automatic provider fallback is **disabled by default** to prevent unintended cloud transmission (e.g., when using local Ollama), with an explicit UI privacy warning before opting in.
+- **Conservative OpenXML `.docx` Export**:
+  - Reads and updates `word/document.xml` and `word/footnotes.xml` directly, failing explicitly if `footnotes.xml` is oversized or malformed rather than silently skipping footnotes.
+  - **Known Limitation & Conservative Guard**: The DOCX engine does not support every complex Word construct (such as hyperlinks, Word fields, drawings/textboxes, math equations, comments, pre-existing Track Changes, mid-paragraph footnote anchors, or mixed inline run styles inside modified paragraphs). Rather than silently stripping or corrupting formatting, export conservatively blocks risky rewrites with a clear error message.
   - Exports either native Word **Track Changes** (`<w:ins>` / `<w:del>`) or a clean finalized `.docx`, with optional **Lotus Linotype 14pt** enforcement, automatic **Sources Table (`جدول المصادر`)** appendix generation, and printable HTML audit reports.
 - **Word-Level Diff Inspector**: Side-by-side and inline comparison with memoized paragraph rendering for smooth performance on large manuscripts.
 

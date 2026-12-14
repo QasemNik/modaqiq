@@ -6,20 +6,563 @@
   --font-mono: var(--font-ibm-mono), "IBM Plex Mono", ui-monospace, monospace;
 }
 
+/* ==========================================================================
+   8-Theme Editorial System (6 Light Modes + 2 Dark Modes)
+   Default: light-paper («الورق التراثي»)
+   ========================================================================== */
+:root,
+html[data-theme="light-paper"] {
+  --t-canvas: #f8f9f7;
+  --t-sidebar: #f1f3f0;
+  --t-surface: #ffffff;
+  --t-surface-glass: rgba(255, 255, 255, 0.95);
+  --t-subtle: #fafbf9;
+  --t-subtle-soft: rgba(250, 251, 249, 0.6);
+  --t-hover: #e8ece6;
+  --t-hover-soft: #f3f6f2;
+  --t-border: #e1e5df;
+  --t-border-soft: #ecefe9;
+  --t-border-strong: #d4dcd1;
+  --t-border-input: #cbd4c8;
+  --t-ink: #18231f;
+  --t-ink-2: #3b4a44;
+  --t-ink-3: #4c5c56;
+  --t-ink-muted: #5c6b65;
+  --t-ink-faint: #7c8b84;
+  --t-ink-placeholder: #9aa5a0;
+  --t-accent: #0f5c4d;
+  --t-accent-text: #0f5c4d;
+  --t-accent-hover: #0b493d;
+  --t-accent-soft: #f2f8f6;
+  --t-accent-soft-hover: #e5f2ee;
+  --t-accent-border: #c5e2da;
+  --t-accent-ring: rgba(15, 92, 77, 0.35);
+  --t-success-bg: #f0fdf4;
+  --t-success-chip: #dcfce7;
+  --t-success-border: #bbf7d0;
+  --t-success-ink: #15803d;
+  --t-success-ink-strong: #166534;
+  --t-danger-bg: #fef2f2;
+  --t-danger-chip: #fee2e2;
+  --t-danger-border: #fecaca;
+  --t-danger-ink: #991b1b;
+  --t-danger-ink-strong: #b91c1c;
+  --t-warn-bg: #fffbeb;
+  --t-warn-chip: #fef3c7;
+  --t-warn-border: #fde68a;
+  --t-warn-ink: #92400e;
+  --t-warn-ink-strong: #b45309;
+  --t-info-bg: #f0f9ff;
+  --t-info-border: #bae6fd;
+  --t-info-ink: #0369a1;
+  --t-purple-bg: #f5f3ff;
+  --t-purple-bg-soft: #faf8ff;
+  --t-purple-border: #ddd6fe;
+  --t-purple-ink: #6d28d9;
+  --t-purple-hover: #5b21b6;
+  --t-overlay: rgba(24, 35, 31, 0.4);
+}
+
+/* Light Mode 2: «المخطوط الدافئ» — Warm Ivory Parchment */
+html[data-theme="light-parchment"] {
+  --t-canvas: #f3ecdf;
+  --t-sidebar: #eae1cf;
+  --t-surface: #fbf8f0;
+  --t-surface-glass: rgba(251, 248, 240, 0.95);
+  --t-subtle: #f5efe2;
+  --t-subtle-soft: rgba(245, 239, 226, 0.72);
+  --t-hover: #e2d7c2;
+  --t-hover-soft: #efe7d8;
+  --t-border: #dcd1bc;
+  --t-border-soft: #e6dcc8;
+  --t-border-strong: #cfc1a6;
+  --t-border-input: #c4b597;
+  --t-ink: #2a2016;
+  --t-ink-2: #463829;
+  --t-ink-3: #594937;
+  --t-ink-muted: #6c5b47;
+  --t-ink-faint: #84725c;
+  --t-ink-placeholder: #9d8b74;
+  --t-accent: #1d5b4a;
+  --t-accent-text: #195343;
+  --t-accent-hover: #144638;
+  --t-accent-soft: #e9f2ed;
+  --t-accent-soft-hover: #dcebe3;
+  --t-accent-border: #b8d4c7;
+  --t-accent-ring: rgba(29, 91, 74, 0.35);
+  --t-success-bg: #edf7ed;
+  --t-success-chip: #d9f0db;
+  --t-success-border: #aedcb2;
+  --t-success-ink: #1b6a34;
+  --t-success-ink-strong: #14532d;
+  --t-danger-bg: #faecea;
+  --t-danger-chip: #f5d8d4;
+  --t-danger-border: #eab9b2;
+  --t-danger-ink: #8f2424;
+  --t-danger-ink-strong: #a32020;
+  --t-warn-bg: #fbf2da;
+  --t-warn-chip: #f5e2b5;
+  --t-warn-border: #e5c47a;
+  --t-warn-ink: #7d450d;
+  --t-warn-ink-strong: #9a5209;
+  --t-info-bg: #ebf3f7;
+  --t-info-border: #b5d4e5;
+  --t-info-ink: #0f5884;
+  --t-purple-bg: #f1edf8;
+  --t-purple-bg-soft: #f6f3fb;
+  --t-purple-border: #d4c9ee;
+  --t-purple-ink: #5f2db5;
+  --t-purple-hover: #4c2294;
+  --t-overlay: rgba(42, 32, 22, 0.42);
+}
+
+/* Light Mode 3: «النهار الصافي» — Crisp Academic Daylight (Sapphire Accent) */
+html[data-theme="light-crisp"] {
+  --t-canvas: #f2f5f9;
+  --t-sidebar: #e9eff6;
+  --t-surface: #ffffff;
+  --t-surface-glass: rgba(255, 255, 255, 0.96);
+  --t-subtle: #f7f9fc;
+  --t-subtle-soft: rgba(247, 249, 252, 0.72);
+  --t-hover: #dde6f0;
+  --t-hover-soft: #eef3f9;
+  --t-border: #d7e0eb;
+  --t-border-soft: #e5ecf4;
+  --t-border-strong: #c5d2e1;
+  --t-border-input: #b8c7d9;
+  --t-ink: #101b29;
+  --t-ink-2: #2b3c52;
+  --t-ink-3: #3e526b;
+  --t-ink-muted: #526782;
+  --t-ink-faint: #6c8099;
+  --t-ink-placeholder: #8a9db5;
+  --t-accent: #1d4e89;
+  --t-accent-text: #1d4e89;
+  --t-accent-hover: #163d6c;
+  --t-accent-soft: #edf4fc;
+  --t-accent-soft-hover: #dfecfa;
+  --t-accent-border: #bfd6f0;
+  --t-accent-ring: rgba(29, 78, 137, 0.35);
+  --t-success-bg: #eefbf3;
+  --t-success-chip: #d8f5e3;
+  --t-success-border: #a7e6c0;
+  --t-success-ink: #157347;
+  --t-success-ink-strong: #115c39;
+  --t-danger-bg: #fef2f2;
+  --t-danger-chip: #fee2e2;
+  --t-danger-border: #fecaca;
+  --t-danger-ink: #991b1b;
+  --t-danger-ink-strong: #b91c1c;
+  --t-warn-bg: #fffbeb;
+  --t-warn-chip: #fef3c7;
+  --t-warn-border: #fde68a;
+  --t-warn-ink: #92400e;
+  --t-warn-ink-strong: #b45309;
+  --t-info-bg: #eff6ff;
+  --t-info-border: #bfdbfe;
+  --t-info-ink: #1d4ed8;
+  --t-purple-bg: #f4f2ff;
+  --t-purple-bg-soft: #f9f8ff;
+  --t-purple-border: #ddd6fe;
+  --t-purple-ink: #6d28d9;
+  --t-purple-hover: #5b21b6;
+  --t-overlay: rgba(16, 27, 41, 0.42);
+}
+
+/* Light Mode 4: «حبر الرمل» — Warm Sandstone & Deep Terracotta Ink */
+html[data-theme="light-sand"] {
+  --t-canvas: #f6f1ec;
+  --t-sidebar: #ede5dc;
+  --t-surface: #fffdf9;
+  --t-surface-glass: rgba(255, 253, 249, 0.95);
+  --t-subtle: #f9f5f0;
+  --t-subtle-soft: rgba(249, 245, 240, 0.72);
+  --t-hover: #e5d9cc;
+  --t-hover-soft: #f2ebe3;
+  --t-border: #dfd3c6;
+  --t-border-soft: #eae0d5;
+  --t-border-strong: #d1c1b0;
+  --t-border-input: #c6b4a1;
+  --t-ink: #261a16;
+  --t-ink-2: #44312b;
+  --t-ink-3: #59443d;
+  --t-ink-muted: #6e5850;
+  --t-ink-faint: #877169;
+  --t-ink-placeholder: #a08c84;
+  --t-accent: #8b3a2b;
+  --t-accent-text: #843425;
+  --t-accent-hover: #702c20;
+  --t-accent-soft: #faf0ed;
+  --t-accent-soft-hover: #f3e2dd;
+  --t-accent-border: #e4c5bc;
+  --t-accent-ring: rgba(139, 58, 43, 0.32);
+  --t-success-bg: #eef7f0;
+  --t-success-chip: #d9efe0;
+  --t-success-border: #b3dbbf;
+  --t-success-ink: #1a6b38;
+  --t-success-ink-strong: #14532d;
+  --t-danger-bg: #fceeed;
+  --t-danger-chip: #f7dbd9;
+  --t-danger-border: #ebbab6;
+  --t-danger-ink: #991b1b;
+  --t-danger-ink-strong: #b91c1c;
+  --t-warn-bg: #fcf4df;
+  --t-warn-chip: #f7e4b6;
+  --t-warn-border: #e8c97d;
+  --t-warn-ink: #82440d;
+  --t-warn-ink-strong: #9e5309;
+  --t-info-bg: #eef5f9;
+  --t-info-border: #bbd7e8;
+  --t-info-ink: #0f5c8a;
+  --t-purple-bg: #f4effa;
+  --t-purple-bg-soft: #f9f6fc;
+  --t-purple-border: #d9cbf0;
+  --t-purple-ink: #642cb8;
+  --t-purple-hover: #4f2196;
+  --t-overlay: rgba(38, 26, 22, 0.42);
+}
+
+/* Light Mode 5: «نسيم الزيتون» — Calm Botanical Sage & Deep Olive */
+html[data-theme="light-sage"] {
+  --t-canvas: #eef3ee;
+  --t-sidebar: #e3ece4;
+  --t-surface: #fbfdfb;
+  --t-surface-glass: rgba(251, 253, 251, 0.95);
+  --t-subtle: #f3f7f3;
+  --t-subtle-soft: rgba(243, 247, 243, 0.72);
+  --t-hover: #d8e5d9;
+  --t-hover-soft: #eaf1ea;
+  --t-border: #cfdcd0;
+  --t-border-soft: #dfe9e0;
+  --t-border-strong: #bccdbd;
+  --t-border-input: #aec2b0;
+  --t-ink: #18241c;
+  --t-ink-2: #2f4235;
+  --t-ink-3: #425949;
+  --t-ink-muted: #566e5e;
+  --t-ink-faint: #708777;
+  --t-ink-placeholder: #8ca393;
+  --t-accent: #2e6644;
+  --t-accent-text: #275c3c;
+  --t-accent-hover: #224f34;
+  --t-accent-soft: #e7f3ea;
+  --t-accent-soft-hover: #d8ebdd;
+  --t-accent-border: #b8d9c2;
+  --t-accent-ring: rgba(46, 102, 68, 0.34);
+  --t-success-bg: #eaf9ef;
+  --t-success-chip: #d3f2dd;
+  --t-success-border: #a5e0b8;
+  --t-success-ink: #15733a;
+  --t-success-ink-strong: #11592d;
+  --t-danger-bg: #fdf1f1;
+  --t-danger-chip: #fbdcdc;
+  --t-danger-border: #f5bcbc;
+  --t-danger-ink: #991b1b;
+  --t-danger-ink-strong: #b91c1c;
+  --t-warn-bg: #fdf6e2;
+  --t-warn-chip: #fae8b8;
+  --t-warn-border: #ecd082;
+  --t-warn-ink: #85460e;
+  --t-warn-ink-strong: #a6550a;
+  --t-info-bg: #ecf6fb;
+  --t-info-border: #b5dbf0;
+  --t-info-ink: #076194;
+  --t-purple-bg: #f3f0fb;
+  --t-purple-bg-soft: #f8f6fd;
+  --t-purple-border: #d8ccf2;
+  --t-purple-ink: #662ac2;
+  --t-purple-hover: #5320a1;
+  --t-overlay: rgba(24, 36, 28, 0.42);
+}
+
+/* Light Mode 6: «ضوء الفجر» — Soft Pearl Lilac & Scholarly Plum */
+html[data-theme="light-lavender"] {
+  --t-canvas: #f4f2f8;
+  --t-sidebar: #eae6f3;
+  --t-surface: #ffffff;
+  --t-surface-glass: rgba(255, 255, 255, 0.96);
+  --t-subtle: #f8f7fc;
+  --t-subtle-soft: rgba(248, 247, 252, 0.72);
+  --t-hover: #e1dbee;
+  --t-hover-soft: #efecf7;
+  --t-border: #dcd6ea;
+  --t-border-soft: #e9e4f3;
+  --t-border-strong: #cbc2df;
+  --t-border-input: #beb3d6;
+  --t-ink: #1b1726;
+  --t-ink-2: #362f49;
+  --t-ink-3: #4b4361;
+  --t-ink-muted: #615878;
+  --t-ink-faint: #7c7394;
+  --t-ink-placeholder: #9990b0;
+  --t-accent: #5b3a8c;
+  --t-accent-text: #563487;
+  --t-accent-hover: #482c72;
+  --t-accent-soft: #f2eef9;
+  --t-accent-soft-hover: #e7dff5;
+  --t-accent-border: #d3c4eb;
+  --t-accent-ring: rgba(91, 58, 140, 0.34);
+  --t-success-bg: #eefbf3;
+  --t-success-chip: #d8f5e3;
+  --t-success-border: #a7e6c0;
+  --t-success-ink: #157347;
+  --t-success-ink-strong: #115c39;
+  --t-danger-bg: #fef2f2;
+  --t-danger-chip: #fee2e2;
+  --t-danger-border: #fecaca;
+  --t-danger-ink: #991b1b;
+  --t-danger-ink-strong: #b91c1c;
+  --t-warn-bg: #fffbeb;
+  --t-warn-chip: #fef3c7;
+  --t-warn-border: #fde68a;
+  --t-warn-ink: #92400e;
+  --t-warn-ink-strong: #b45309;
+  --t-info-bg: #eff6ff;
+  --t-info-border: #bfdbfe;
+  --t-info-ink: #1d4ed8;
+  --t-purple-bg: #f3effc;
+  --t-purple-bg-soft: #f9f7fe;
+  --t-purple-border: #d7c9f5;
+  --t-purple-ink: #5b3a8c;
+  --t-purple-hover: #482c72;
+  --t-overlay: rgba(27, 23, 38, 0.42);
+}
+
+/* Dark Mode 1: «ليل الزمرد» — Deep Heritage Obsidian Emerald */
+html[data-theme="dark-emerald"] {
+  --t-canvas: #0d1513;
+  --t-sidebar: #111c19;
+  --t-surface: #15221f;
+  --t-surface-glass: rgba(17, 28, 25, 0.94);
+  --t-subtle: #1a2a26;
+  --t-subtle-soft: rgba(26, 42, 38, 0.65);
+  --t-hover: #21342f;
+  --t-hover-soft: #1b2c27;
+  --t-border: #243832;
+  --t-border-soft: #1e2f2a;
+  --t-border-strong: #2f4841;
+  --t-border-input: #36524a;
+  --t-ink: #e8f1ec;
+  --t-ink-2: #c4d6cd;
+  --t-ink-3: #aec4ba;
+  --t-ink-muted: #93ada1;
+  --t-ink-faint: #779487;
+  --t-ink-placeholder: #627d71;
+  --t-accent: #148068;
+  --t-accent-text: #4ad9b5;
+  --t-accent-hover: #106a56;
+  --t-accent-soft: #142f29;
+  --t-accent-soft-hover: #193b33;
+  --t-accent-border: #245c4e;
+  --t-accent-ring: rgba(74, 217, 181, 0.35);
+  --t-success-bg: #112a1f;
+  --t-success-chip: #163b2a;
+  --t-success-border: #215a3f;
+  --t-success-ink: #5ee69c;
+  --t-success-ink-strong: #86efac;
+  --t-danger-bg: #2d1518;
+  --t-danger-chip: #3f1b20;
+  --t-danger-border: #662932;
+  --t-danger-ink: #fca5a5;
+  --t-danger-ink-strong: #f87171;
+  --t-warn-bg: #2b2110;
+  --t-warn-chip: #3d2e14;
+  --t-warn-border: #664c1e;
+  --t-warn-ink: #fcd34d;
+  --t-warn-ink-strong: #fbbf24;
+  --t-info-bg: #122536;
+  --t-info-border: #1e4363;
+  --t-info-ink: #7dd3fc;
+  --t-purple-bg: #221a36;
+  --t-purple-bg-soft: #1d172d;
+  --t-purple-border: #3d2f63;
+  --t-purple-ink: #c4b5fd;
+  --t-purple-hover: #a78bfa;
+  --t-overlay: rgba(0, 0, 0, 0.65);
+}
+
+/* Dark Mode 2: «الحبر الكحلي» — Deep Midnight Navy Slate */
+html[data-theme="dark-ink"] {
+  --t-canvas: #0e121a;
+  --t-sidebar: #131823;
+  --t-surface: #171d2a;
+  --t-surface-glass: rgba(19, 24, 35, 0.94);
+  --t-subtle: #1c2434;
+  --t-subtle-soft: rgba(28, 36, 52, 0.65);
+  --t-hover: #242e42;
+  --t-hover-soft: #1e2738;
+  --t-border: #273247;
+  --t-border-soft: #202a3c;
+  --t-border-strong: #33425d;
+  --t-border-input: #3c4e6e;
+  --t-ink: #eaf0f8;
+  --t-ink-2: #c5d1e2;
+  --t-ink-3: #adbcce;
+  --t-ink-muted: #93a4bc;
+  --t-ink-faint: #788ba6;
+  --t-ink-placeholder: #62748e;
+  --t-accent: #2563eb;
+  --t-accent-text: #60a5fa;
+  --t-accent-hover: #1d4ed8;
+  --t-accent-soft: #172542;
+  --t-accent-soft-hover: #1d3054;
+  --t-accent-border: #2b4a82;
+  --t-accent-ring: rgba(96, 165, 250, 0.35);
+  --t-success-bg: #10281f;
+  --t-success-chip: #15382a;
+  --t-success-border: #1f5740;
+  --t-success-ink: #4ade80;
+  --t-success-ink-strong: #86efac;
+  --t-danger-bg: #2c151b;
+  --t-danger-chip: #3e1b24;
+  --t-danger-border: #662938;
+  --t-danger-ink: #fda4af;
+  --t-danger-ink-strong: #fb7185;
+  --t-warn-bg: #2a2011;
+  --t-warn-chip: #3b2d15;
+  --t-warn-border: #644a1f;
+  --t-warn-ink: #fcd34d;
+  --t-warn-ink-strong: #fbbf24;
+  --t-info-bg: #13253d;
+  --t-info-border: #20426b;
+  --t-info-ink: #7dd3fc;
+  --t-purple-bg: #221b38;
+  --t-purple-bg-soft: #1d1730;
+  --t-purple-border: #3f3169;
+  --t-purple-ink: #c4b5fd;
+  --t-purple-hover: #a78bfa;
+  --t-overlay: rgba(0, 0, 0, 0.68);
+}
+
 @layer base {
   html {
-    background-color: #f8f9f7;
-    color: #18231f;
+    background-color: var(--t-canvas);
+    color: var(--t-ink);
     scroll-behavior: smooth;
   }
 
   body {
     font-family: var(--font-ibm-arabic), "IBM Plex Sans Arabic", system-ui, sans-serif;
-    background-color: #f8f9f7;
-    color: #18231f;
+    background-color: var(--t-canvas);
+    color: var(--t-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
   }
+}
+
+/* ==========================================================================
+   Complete 100%-Coverage Theme Token Mapping across all UI Utilities
+   (Active whenever theme is switched away from default light-paper)
+   ========================================================================== */
+html[data-theme]:not([data-theme="light-paper"]) {
+  /* Backgrounds */
+  .bg-\[\#F8F9F7\] { background-color: var(--t-canvas); }
+  .bg-\[\#F1F3F0\],
+  .bg-\[\#ECEFE9\] { background-color: var(--t-sidebar); }
+  .bg-\[\#FFFFFF\],
+  .bg-\[\#FCFDFC\] { background-color: var(--t-surface); }
+  .bg-\[\#FFFFFF\]\/95 { background-color: var(--t-surface-glass); }
+  .bg-\[\#FAFBF9\] { background-color: var(--t-subtle); }
+  .bg-\[\#FAFBF9\]\/60 { background-color: var(--t-subtle-soft); }
+  .bg-\[\#F2F8F6\],
+  .bg-\[\#F5FAF8\],
+  .bg-\[\#ECF6F3\] { background-color: var(--t-accent-soft); }
+  .bg-\[\#0F5C4D\] { background-color: var(--t-accent); }
+  .bg-\[\#0F5C4D\]\/15 { background-color: var(--t-accent-soft); }
+  .bg-\[\#F0FDF4\] { background-color: var(--t-success-bg); }
+  .bg-\[\#DCFCE7\],
+  .bg-\[\#DCFCE7\]\/85 { background-color: var(--t-success-chip); }
+  .bg-\[\#FEF2F2\] { background-color: var(--t-danger-bg); }
+  .bg-\[\#FEE2E2\],
+  .bg-\[\#FEE2E2\]\/80 { background-color: var(--t-danger-chip); }
+  .bg-\[\#FFFBEB\],
+  .bg-\[\#FFF7ED\] { background-color: var(--t-warn-bg); }
+  .bg-\[\#F0F9FF\] { background-color: var(--t-info-bg); }
+  .bg-\[\#F5F3FF\] { background-color: var(--t-purple-bg); }
+  .bg-\[\#FAF8FF\] { background-color: var(--t-purple-bg-soft); }
+  .bg-\[\#18231F\]\/35,
+  .bg-\[\#18231F\]\/45 { background-color: var(--t-overlay); }
+
+  /* Hover Backgrounds */
+  .hover\:bg-\[\#0B493D\]:hover { background-color: var(--t-accent-hover); }
+  .hover\:bg-\[\#0F5C4D\]:hover { background-color: var(--t-accent); }
+  .hover\:bg-\[\#E8ECE6\]:hover,
+  .hover\:bg-\[\#E4E8E2\]:hover,
+  .hover\:bg-\[\#ECEFE9\]:hover,
+  .hover\:bg-\[\#F1F3F0\]:hover { background-color: var(--t-hover); }
+  .hover\:bg-\[\#FAFBF9\]:hover,
+  .hover\:bg-\[\#F8F9F7\]:hover,
+  .hover\:bg-\[\#F3F6F2\]:hover { background-color: var(--t-hover-soft); }
+  .hover\:bg-\[\#E5F2EE\]:hover,
+  .hover\:bg-\[\#DDEEE8\]:hover,
+  .hover\:bg-\[\#ECF6F3\]:hover { background-color: var(--t-accent-soft-hover); }
+  .hover\:bg-\[\#FEF2F2\]:hover,
+  .hover\:bg-\[\#FEE2E2\]:hover { background-color: var(--t-danger-chip); }
+  .hover\:bg-\[\#FEF3C7\]:hover { background-color: var(--t-warn-chip); }
+  .hover\:bg-\[\#EDE9FE\]:hover { background-color: var(--t-purple-bg); }
+
+  /* Text Colors */
+  .text-\[\#18231F\],
+  .text-\[\#111B17\] { color: var(--t-ink); }
+  .text-\[\#3B4A44\],
+  .text-\[\#2B3732\],
+  .text-\[\#2F3E38\] { color: var(--t-ink-2); }
+  .text-\[\#4C5C56\],
+  .text-\[\#52605B\] { color: var(--t-ink-3); }
+  .text-\[\#5C6B65\] { color: var(--t-ink-muted); }
+  .text-\[\#7C8B84\],
+  .text-\[\#8A9791\] { color: var(--t-ink-faint); }
+  .text-\[\#9AA5A0\],
+  .text-\[\#CBD4C8\] { color: var(--t-ink-placeholder); }
+  .text-\[\#0F5C4D\] { color: var(--t-accent-text); }
+  .text-\[\#15803D\] { color: var(--t-success-ink); }
+  .text-\[\#166534\],
+  .text-\[\#14532D\] { color: var(--t-success-ink-strong); }
+  .text-\[\#991B1B\],
+  .text-\[\#7F1D1D\]\/80 { color: var(--t-danger-ink); }
+  .text-\[\#B91C1C\] { color: var(--t-danger-ink-strong); }
+  .text-\[\#92400E\],
+  .text-\[\#78350F\],
+  .text-\[\#9A3412\],
+  .text-\[\#8C6520\] { color: var(--t-warn-ink); }
+  .text-\[\#B45309\],
+  .text-\[\#D97706\] { color: var(--t-warn-ink-strong); }
+  .text-\[\#0369A1\] { color: var(--t-info-ink); }
+  .text-\[\#6D28D9\],
+  .text-\[\#5B21B6\],
+  .text-\[\#4338CA\] { color: var(--t-purple-ink); }
+
+  /* Hover Text Colors */
+  .hover\:text-\[\#18231F\]:hover { color: var(--t-ink); }
+  .hover\:text-\[\#0F5C4D\]:hover { color: var(--t-accent-text); }
+  .hover\:text-\[\#991B1B\]:hover,
+  .hover\:text-\[\#B91C1C\]:hover { color: var(--t-danger-ink-strong); }
+
+  /* Borders & Dividers */
+  .border-\[\#E1E5DF\],
+  .border-\[\#E1E5DF\]\/70 { border-color: var(--t-border); }
+  .border-\[\#ECEFE9\] { border-color: var(--t-border-soft); }
+  .border-\[\#D4DCD1\],
+  .border-\[\#D8DFD5\],
+  .border-\[\#D6E4DE\],
+  .border-\[\#D8E7E2\] { border-color: var(--t-border-strong); }
+  .border-\[\#CBD4C8\] { border-color: var(--t-border-input); }
+  .border-\[\#0F5C4D\] { border-color: var(--t-accent-text); }
+  .border-\[\#C5E2DA\] { border-color: var(--t-accent-border); }
+  .border-\[\#BBF7D0\] { border-color: var(--t-success-border); }
+  .border-\[\#FECACA\] { border-color: var(--t-danger-border); }
+  .border-\[\#FDE68A\],
+  .border-\[\#FED7AA\] { border-color: var(--t-warn-border); }
+  .border-\[\#BAE6FD\] { border-color: var(--t-info-border); }
+  .border-\[\#DDD6FE\],
+  .border-\[\#E5E0FA\] { border-color: var(--t-purple-border); }
+  .hover\:border-\[\#0F5C4D\]:hover,
+  .hover\:border-\[\#0F5C4D\]\/60:hover { border-color: var(--t-accent-text); }
+  .hover\:border-\[\#CBD4C8\]:hover { border-color: var(--t-border-input); }
+  .focus\:border-\[\#0F5C4D\]:focus { border-color: var(--t-accent-text); }
+  .divide-\[\#ECEFE9\] > :not(:last-child) { border-color: var(--t-border-soft); }
+  .ring-\[\#0F5C4D\]\/35 { --tw-ring-color: var(--t-accent-ring); }
 }
 
 .font-arabic-book {
@@ -34,6 +577,7 @@
   .no-print {
     display: none !important;
   }
+  html,
   body {
     background: #ffffff !important;
     color: #111827 !important;

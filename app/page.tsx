@@ -1,5 +1,10 @@
 import EditorialApp from '@/components/EditorialApp';
+import ErrorBoundary from '@/components/ErrorBoundary';
 
 export default function HomePage() {
-  return <EditorialApp />;
+  return (
+    <ErrorBoundary>
+      <EditorialApp />
+    </ErrorBoundary>
+  );
 }
