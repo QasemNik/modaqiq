@@ -10,31 +10,31 @@
     "clean": "next clean"
   },
   "dependencies": {
-    "@google/genai": "^3.6.1",
-    "autoprefixer": "^10.4.21",
+    "@google/genai": "^3.11.1",
     "diff": "^9.0.0",
     "jszip": "^3.10.2",
-    "lucide-react": "^0.553.0",
-    "next": "^15.4.9",
+    "lucide-react": "^1.94.0",
+    "next": "^15.5.31",
     "pdfjs-dist": "^6.5.438",
-    "postcss": "^8.5.35",
     "react": "^19.2.1",
     "react-dom": "^19.2.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/diff": "^7.0.2",
-    "@types/node": "^20",
-    "@types/react": "^19",
+    "@types/node": "^22",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19",
-    "eslint": "9.39.1",
-    "eslint-config-next": "16.0.8",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
     "typescript": "5.9.3"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
     "postcss": "^8.5.35",
-    "@typescript-eslint/typescript-estree/minimatch": "^11.0.13"
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.13"
+    }
   }
 }

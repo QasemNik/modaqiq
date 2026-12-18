@@ -57,7 +57,6 @@ import {
   sanitizeErrorDetail,
 } from '../lib/ai-provider';
 import { generateAuditReportHtml } from '../lib/report-export';
-import { computeReviewProgressPercent } from '../lib/session-storage';
 import {
   maskProtectedQuotesForTashkeel,
   splitTextIntoTashkeelChunks,
@@ -1917,6 +1916,7 @@ describe('Section 16: Regression Fixes (Lexicon, Compliance Audit, Tashkeel, Had
       wordCount: 80,
       footnoteCount: 3,
       estimatedPages: 1,
+      originalBuffer: new ArrayBuffer(0),
       paragraphs: [
         // Inside Ma'soom quote contains vocalized قُلْتُ — must NOT trigger narrator warning
         makeParagraph(
@@ -2022,6 +2022,7 @@ describe('Section 16: Regression Fixes (Lexicon, Compliance Audit, Tashkeel, Had
         wordCount: 20,
         footnoteCount: 0,
         estimatedPages: 1,
+        originalBuffer: new ArrayBuffer(0),
         paragraphs: [makeParagraph('بسم الله الى المسجد', 'document', 'p-1')],
       },
       edits

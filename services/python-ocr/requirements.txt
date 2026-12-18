@@ -1,10 +1,10 @@
 # Core FastAPI + Offline Image Preprocessing + PDF Rasterizer (no Poppler required)
-fastapi>=0.115.0
-uvicorn[standard]>=0.32.0
-python-multipart>=0.0.12
-pillow>=11.0.0
-numpy>=1.26.0
-pypdfium2>=4.30.0
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+python-multipart>=0.0.18,<1.0.0
+pillow>=11.0.0,<12.0.0
+numpy>=1.26.0,<3.0.0
+pypdfium2>=4.30.0,<5.0.0
 
 # ---------------------------------------------------------------------------
 # Choose ONE or BOTH offline Arabic OCR backends below before starting uvicorn:
