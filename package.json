@@ -7,10 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "clean": "next clean"
+    "clean": "next clean",
+    "portable:build": "node scripts/build-portable.mjs",
+    "portable:win": "node scripts/build-portable.mjs --target=win-x64"
   },
   "dependencies": {
-    "@google/genai": "^3.11.1",
+    "@google/genai": "^3.12.0",
     "diff": "^9.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.94.0",

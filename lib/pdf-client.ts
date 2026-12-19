@@ -1,16 +1,89 @@
 import { OcrDpiOption, PdfPageInspection, PdfPageKind } from './types';
 
 let pdfjsReadyPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+let workerBlobUrl: string | null = null;
+
+function getGlobalPdfjsWorker(): { WorkerMessageHandler?: unknown } | undefined {
+  return (globalThis as { pdfjsWorker?: { WorkerMessageHandler?: unknown } })
+    .pdfjsWorker;
+}
+
+async function loadPdfWorkerFallback(): Promise<boolean> {
+  if (getGlobalPdfjsWorker()?.WorkerMessageHandler) {
+    return true;
+  }
+
+  const workerMod = await import('pdfjs-dist/build/pdf.worker.min.mjs');
+  if (workerMod?.WorkerMessageHandler) {
+    (globalThis as { pdfjsWorker?: { WorkerMessageHandler: unknown } }).pdfjsWorker = {
+      WorkerMessageHandler: workerMod.WorkerMessageHandler,
+    };
+    return true;
+  }
+
+  return Boolean(getGlobalPdfjsWorker()?.WorkerMessageHandler);
+}
+
+async function configurePdfWorker(mod: typeof import('pdfjs-dist')): Promise<void> {
+  if (getGlobalPdfjsWorker()?.WorkerMessageHandler) {
+    return;
+  }
+
+  // Prefer a true background Web Worker loaded from same-origin /pdf.worker.min.mjs
+  // into a Blob URL. Using redirect: 'manual' prevents auth/cookie-check redirects
+  // in preview iframes from returning HTML and breaking dynamic module import.
+  if (typeof Worker !== 'undefined') {
+    try {
+      const response = await fetch('/pdf.worker.min.mjs', {
+        credentials: 'same-origin',
+        redirect: 'manual',
+      });
+      if (response.type !== 'opaqueredirect' && response.ok) {
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        const isJavaScript =
+          contentType.includes('javascript') || contentType.includes('ecmascript');
+        if (isJavaScript) {
+          const source = await response.text();
+          if (source.length > 0 && !source.trimStart().startsWith('<')) {
+            if (workerBlobUrl) {
+              URL.revokeObjectURL(workerBlobUrl);
+            }
+            workerBlobUrl = URL.createObjectURL(
+              new Blob([source], { type: 'text/javascript' })
+            );
+            mod.GlobalWorkerOptions.workerSrc = workerBlobUrl;
+            return;
+          }
+        }
+      }
+    } catch {
+      // Fall through to bundled in-process worker fallback below.
+    }
+  }
+
+  // Fallback for sandboxed/proxied iframes (e.g. cookie-check redirects) where
+  // direct /pdf.worker.min.mjs module fetches are blocked: load the worker via
+  // Next.js's own async chunk loader and register globalThis.pdfjsWorker.
+  const loaded = await loadPdfWorkerFallback();
+  if (!loaded) {
+    mod.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  }
+}
 
 async function getPdfJs() {
   if (typeof window === 'undefined') {
     throw new Error('معالجة ملفات PDF متاحة داخل المتصفح فقط.');
   }
   if (!pdfjsReadyPromise) {
-    pdfjsReadyPromise = import('pdfjs-dist').then((mod) => {
-      mod.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
-      return mod;
-    });
+    pdfjsReadyPromise = import('pdfjs-dist')
+      .then(async (mod) => {
+        await configurePdfWorker(mod);
+        return mod;
+      })
+      .catch((err) => {
+        pdfjsReadyPromise = null;
+        throw err;
+      });
   }
   return pdfjsReadyPromise;
 }
