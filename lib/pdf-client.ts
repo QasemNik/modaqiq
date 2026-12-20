@@ -1,7 +1,63 @@
+import * as pdfjsLib from 'pdfjs-dist';
 import { OcrDpiOption, PdfPageInspection, PdfPageKind } from './types';
 
-let pdfjsReadyPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+let workerConfiguredPromise: Promise<typeof pdfjsLib> | null = null;
 let workerBlobUrl: string | null = null;
+
+/**
+ * Translates raw PDF.js / webpack chunk errors into clear, actionable Arabic messages
+ * so the RTL UI never exposes confusing technical English stack/URL errors.
+ */
+export function formatPdfClientError(err: unknown): string {
+  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err ?? '');
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('chunkloaderror') ||
+    lower.includes('loading chunk') ||
+    lower.includes('failed to fetch dynamically imported module')
+  ) {
+    return 'تعذّر تحميل وحدة معالجة ملفات PDF بسبب تحديث التطبيق أو انقطاع الاتصال المؤقت. يُرجى تحديث الصفحة (F5) ثم إعادة رفع الملف.';
+  }
+
+  if (
+    lower.includes('setting up fake worker') ||
+    lower.includes('pdf.worker') ||
+    lower.includes('globalworkeroptions')
+  ) {
+    return 'تعذّر تشغيل محرّك PDF داخل المتصفح (قد يكون ملف pdf.worker.min.mjs محجوباً أو أُعيد توجيهه في بيئة المعاينة). يُرجى تحديث الصفحة أو استخدام النسخة المحلية (Portable Bundle).';
+  }
+
+  if (lower.includes('passwordexception') || lower.includes('password')) {
+    return 'ملف PDF محمي بكلمة مرور؛ يُرجى إزالة الحماية قبل رفعه للمعالجة.';
+  }
+
+  if (
+    lower.includes('invalidpdfexception') ||
+    lower.includes('invalid pdf') ||
+    lower.includes('formaterror')
+  ) {
+    return 'الملف المرفوع ليس ملف PDF صالحاً أو أن بنيته الداخلية تالفة.';
+  }
+
+  if (lower.includes('missingpdfexception')) {
+    return 'تعذّر العثور على بيانات ملف PDF المرفوع.';
+  }
+
+  if (
+    lower.includes('out of memory') ||
+    lower.includes('allocation') ||
+    lower.includes('rangeerror')
+  ) {
+    return 'ذاكرة المتصفح لا تكفي لتصيير هذه الصفحة بهذه الدقة؛ يُرجى خفض الدقة إلى 150 أو 200 DPI والمحاولة مجدداً.';
+  }
+
+  if (err instanceof Error && /[\u0600-\u06FF]/.test(err.message)) {
+    return err.message;
+  }
+
+  return 'تعذّر قراءة ملف PDF داخل المتصفح. يُرجى التأكد من سلامة الملف وتحديث الصفحة ثم المحاولة مجدداً.';
+}
 
 function getGlobalPdfjsWorker(): { WorkerMessageHandler?: unknown } | undefined {
   return (globalThis as { pdfjsWorker?: { WorkerMessageHandler?: unknown } })
@@ -13,18 +69,34 @@ async function loadPdfWorkerFallback(): Promise<boolean> {
     return true;
   }
 
-  const workerMod = await import('pdfjs-dist/build/pdf.worker.min.mjs');
-  if (workerMod?.WorkerMessageHandler) {
-    (globalThis as { pdfjsWorker?: { WorkerMessageHandler: unknown } }).pdfjsWorker = {
-      WorkerMessageHandler: workerMod.WorkerMessageHandler,
-    };
-    return true;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const workerMod = await import('pdfjs-dist/build/pdf.worker.min.mjs');
+      if (workerMod?.WorkerMessageHandler) {
+        (globalThis as { pdfjsWorker?: { WorkerMessageHandler: unknown } }).pdfjsWorker = {
+          WorkerMessageHandler: workerMod.WorkerMessageHandler,
+        };
+        return true;
+      }
+      if (getGlobalPdfjsWorker()?.WorkerMessageHandler) {
+        return true;
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
   }
 
-  return Boolean(getGlobalPdfjsWorker()?.WorkerMessageHandler);
+  if (lastError) {
+    throw lastError;
+  }
+  return false;
 }
 
-async function configurePdfWorker(mod: typeof import('pdfjs-dist')): Promise<void> {
+async function configurePdfWorker(mod: typeof pdfjsLib): Promise<void> {
   if (getGlobalPdfjsWorker()?.WorkerMessageHandler) {
     return;
   }
@@ -74,18 +146,15 @@ async function getPdfJs() {
   if (typeof window === 'undefined') {
     throw new Error('معالجة ملفات PDF متاحة داخل المتصفح فقط.');
   }
-  if (!pdfjsReadyPromise) {
-    pdfjsReadyPromise = import('pdfjs-dist')
-      .then(async (mod) => {
-        await configurePdfWorker(mod);
-        return mod;
-      })
+  if (!workerConfiguredPromise) {
+    workerConfiguredPromise = configurePdfWorker(pdfjsLib)
+      .then(() => pdfjsLib)
       .catch((err) => {
-        pdfjsReadyPromise = null;
-        throw err;
+        workerConfiguredPromise = null;
+        throw new Error(formatPdfClientError(err));
       });
   }
-  return pdfjsReadyPromise;
+  return workerConfiguredPromise;
 }
 
 interface PositionedTextItem {
@@ -243,50 +312,54 @@ export interface PdfDocumentInspectionResult {
 export async function inspectPdfDocument(
   file: File
 ): Promise<PdfDocumentInspectionResult> {
-  const pdfjs = await getPdfJs();
-  const buffer = await file.arrayBuffer();
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
-  const pdf = await loadingTask.promise;
-
   try {
-    const totalPages = pdf.numPages;
-    const inspectedPages = Math.min(totalPages, MAX_INSPECTABLE_PDF_PAGES);
-    const pages: PdfPageInspection[] = [];
-    let textClean = 0;
-    let textGarbled = 0;
-    let scanned = 0;
+    const pdfjs = await getPdfJs();
+    const buffer = await file.arrayBuffer();
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+    const pdf = await loadingTask.promise;
 
-    for (let pageNum = 1; pageNum <= inspectedPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const textContent = await page.getTextContent();
-      const directText = reconstructPdfPageLines(textContent.items);
-      const classified = classifyExtractedPdfText(directText);
+    try {
+      const totalPages = pdf.numPages;
+      const inspectedPages = Math.min(totalPages, MAX_INSPECTABLE_PDF_PAGES);
+      const pages: PdfPageInspection[] = [];
+      let textClean = 0;
+      let textGarbled = 0;
+      let scanned = 0;
 
-      if (classified.kind === 'text_clean') textClean++;
-      else if (classified.kind === 'text_garbled') textGarbled++;
-      else scanned++;
+      for (let pageNum = 1; pageNum <= inspectedPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const textContent = await page.getTextContent();
+        const directText = reconstructPdfPageLines(textContent.items);
+        const classified = classifyExtractedPdfText(directText);
 
-      pages.push({
-        pageNumber: pageNum,
-        kind: classified.kind,
-        extractedDirectText: directText,
-        charCount: classified.charCount,
-        arabicCharCount: classified.arabicCharCount,
-        garbledRatio: classified.garbledRatio,
-        // Automatically enable visual OCR for scanned and broken-font garbled pages
-        forceOcr: classified.kind !== 'text_clean',
-      });
-      page.cleanup();
+        if (classified.kind === 'text_clean') textClean++;
+        else if (classified.kind === 'text_garbled') textGarbled++;
+        else scanned++;
+
+        pages.push({
+          pageNumber: pageNum,
+          kind: classified.kind,
+          extractedDirectText: directText,
+          charCount: classified.charCount,
+          arabicCharCount: classified.arabicCharCount,
+          garbledRatio: classified.garbledRatio,
+          // Automatically enable visual OCR for scanned and broken-font garbled pages
+          forceOcr: classified.kind !== 'text_clean',
+        });
+        page.cleanup();
+      }
+
+      return {
+        totalPages,
+        inspectedPages,
+        pages,
+        counts: { textClean, textGarbled, scanned },
+      };
+    } finally {
+      await loadingTask.destroy();
     }
-
-    return {
-      totalPages,
-      inspectedPages,
-      pages,
-      counts: { textClean, textGarbled, scanned },
-    };
-  } finally {
-    await loadingTask.destroy();
+  } catch (err) {
+    throw new Error(formatPdfClientError(err));
   }
 }
 
@@ -397,10 +470,17 @@ export interface PdfRenderSession {
 export async function openPdfRenderSession(
   pdfFile: File
 ): Promise<PdfRenderSession> {
-  const pdfjs = await getPdfJs();
-  const buffer = await pdfFile.arrayBuffer();
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
-  const pdf = await loadingTask.promise;
+  let pdfjs: typeof pdfjsLib;
+  let loadingTask: ReturnType<typeof pdfjsLib.getDocument>;
+  let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>;
+  try {
+    pdfjs = await getPdfJs();
+    const buffer = await pdfFile.arrayBuffer();
+    loadingTask = pdfjs.getDocument({ data: new Uint8Array(buffer) });
+    pdf = await loadingTask.promise;
+  } catch (err) {
+    throw new Error(formatPdfClientError(err));
+  }
   const baseName = pdfFile.name.replace(/\.pdf$/i, '');
   let destroyed = false;
 
