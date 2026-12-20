@@ -259,6 +259,27 @@ describe('API route handlers — auth, validation, and headers', () => {
       (await tashkeelPost(makeReq({ text: 'السلام عليكم', engine: 'unknown' }))).status,
       400
     );
+    assert.equal(
+      (
+        await tashkeelPost(
+          makeReq({
+            text: 'السلام عليكم',
+            engine: 'qwen_ar_gec',
+            strictPrivacyMode: 'yes',
+          })
+        )
+      ).status,
+      400
+    );
+    const blockedTashkeel = await tashkeelPost(
+      makeReq({
+        text: 'السلام عليكم',
+        engine: 'gemini',
+        strictPrivacyMode: true,
+      })
+    );
+    assert.equal(blockedTashkeel.status, 403);
+    assert.equal(blockedTashkeel.headers.get('cache-control'), 'no-store, max-age=0');
   });
 
   it('POST /api/ocr rejects non-multipart requests and spoofed binary magic bytes', async () => {
@@ -283,5 +304,26 @@ describe('API route handlers — auth, validation, and headers', () => {
     });
     const spoofedRes = await ocrPost(spoofedReq);
     assert.equal(spoofedRes.status, 400);
+  });
+
+  it('POST /api/ocr blocks cloud Gemini engine with 403 when strictPrivacyMode is true', async () => {
+    delete process.env.MODAQIQ_API_TOKEN;
+    const pdfBytes = new Uint8Array([
+      0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3,
+    ]);
+    const form = new FormData();
+    form.append('file', new File([pdfBytes], 'sample.pdf', { type: 'application/pdf' }));
+    form.append('engineId', 'gemini');
+    form.append('strictPrivacyMode', 'true');
+
+    const req = new NextRequest('http://localhost:3000/api/ocr', {
+      method: 'POST',
+      body: form,
+    });
+    const res = await ocrPost(req);
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('cache-control'), 'no-store, max-age=0');
+    const json = (await res.json()) as { error?: string };
+    assert.match(json.error ?? '', /الخصوصية الصارم/);
   });
 });

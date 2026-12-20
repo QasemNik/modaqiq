@@ -1750,6 +1750,60 @@ function matchesArabicBoundaryAt(
 }
 
 /**
+ * Locates `original` inside `text` respecting Arabic word boundaries.
+ * Returns exact UTF-16 offsets and surrounding context ONLY when there is a single
+ * unambiguous occurrence; otherwise returns `undefined`.
+ */
+export function locateUniqueEditTarget(
+  text: string,
+  original: string,
+  contextRadius = 24
+): ReplacementTarget | undefined {
+  if (!text || !original) return undefined;
+
+  const startsWithArabic = ARABIC_WORD_CHAR_RE.test(original[0]);
+  const endsWithArabic = ARABIC_WORD_CHAR_RE.test(
+    original[original.length - 1]
+  );
+
+  let foundIdx = -1;
+  let searchFrom = 0;
+  while (searchFrom <= text.length - original.length) {
+    const idx = text.indexOf(original, searchFrom);
+    if (idx === -1) break;
+    if (
+      matchesArabicBoundaryAt(
+        text,
+        idx,
+        original,
+        startsWithArabic,
+        endsWithArabic
+      )
+    ) {
+      if (foundIdx !== -1) {
+        // More than one boundary-valid match: ambiguous, do not guess offsets
+        return undefined;
+      }
+      foundIdx = idx;
+    }
+    searchFrom = idx + 1;
+  }
+
+  if (foundIdx === -1) return undefined;
+
+  const endOffset = foundIdx + original.length;
+  return {
+    startOffset: foundIdx,
+    endOffset,
+    contextBefore: text.slice(Math.max(0, foundIdx - contextRadius), foundIdx),
+    contextAfter: text.slice(
+      endOffset,
+      Math.min(text.length, endOffset + contextRadius)
+    ),
+  };
+}
+
+/**
  * Safely applies a targeted single-occurrence patch with offset/context verification.
  * Returns `applied: false` without mutating text if offsets or context are stale or ambiguous.
  */

@@ -171,6 +171,7 @@ export async function POST(req: NextRequest) {
 
     const rawEngine = formData.get('engineId');
     const rawFallback = formData.get('enableProviderFallback');
+    const rawStrictPrivacy = formData.get('strictPrivacyMode');
     const rawPromptProfile = formData.get('promptProfile');
     const rawDpi = formData.get('dpi');
     const rawGrayscale = formData.get('grayscale');
@@ -179,7 +180,28 @@ export async function POST(req: NextRequest) {
     const engineId = sanitizeOcrEngineId(
       typeof rawEngine === 'string' ? rawEngine : 'gemini'
     );
-    const enableProviderFallback = rawFallback === 'true';
+    const strictPrivacyMode = rawStrictPrivacy === 'true';
+
+    const LOCAL_OCR_ENGINES = new Set([
+      'ollama_nuqta',
+      'ollama_qari',
+      'ollama_gemma4',
+      'python_surya',
+      'python_paddle',
+    ]);
+    if (strictPrivacyMode && !LOCAL_OCR_ENGINES.has(engineId)) {
+      return NextResponse.json(
+        {
+          error:
+            'تم حظر الاستخراج السحابي عبر Google Gemini لأن «وضع الخصوصية الصارم (محلي فقط)» مفعّل. عطّل هذا الوضع من الإعدادات أو اختر محرّكاً محلياً (Ollama / Python).',
+        },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const enableProviderFallback = strictPrivacyMode
+      ? false
+      : rawFallback === 'true';
     const requestedProfile = sanitizeOcrPromptProfile(
       typeof rawPromptProfile === 'string' ? rawPromptProfile : 'auto'
     );

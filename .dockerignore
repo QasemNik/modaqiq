@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+dist
+coverage
+services/python-ocr/.venv
+__pycache__
+*.log

@@ -380,7 +380,15 @@ export default function OcrConverterView({
       formData.append('enhanceContrast', String(preprocess.enhanceContrast));
       formData.append(
         'enableProviderFallback',
-        String(preferences.enableProviderFallback)
+        String(
+          preferences.strictPrivacyMode
+            ? false
+            : preferences.enableProviderFallback
+        )
+      );
+      formData.append(
+        'strictPrivacyMode',
+        String(preferences.strictPrivacyMode)
       );
 
       const res = await fetch('/api/ocr', {
@@ -426,6 +434,7 @@ export default function OcrConverterView({
     },
     [
       preferences.enableProviderFallback,
+      preferences.strictPrivacyMode,
       preprocess.dpi,
       preprocess.grayscale,
       preprocess.enhanceContrast,
@@ -459,9 +468,21 @@ export default function OcrConverterView({
 
     if (
       needsVisualOcrAny &&
+      preferences.strictPrivacyMode &&
+      selectedEngine === 'gemini'
+    ) {
+      const blockedMsg =
+        'تم حظر الاستخراج السحابي عبر Google Gemini لأن «وضع الخصوصية الصارم (محلي فقط)» مفعّل. اختر محرّكاً محلياً (Ollama / Python) أو عطّل الوضع من «إعدادات المحرّك».';
+      setErrorMessage(blockedMsg);
+      onShowToast('error', blockedMsg);
+      return;
+    }
+
+    if (
+      needsVisualOcrAny &&
       chosenEngine &&
       !chosenEngine.available &&
-      !preferences.enableProviderFallback
+      (preferences.strictPrivacyMode || !preferences.enableProviderFallback)
     ) {
       const inactiveMsg = `المحرّك المختار («${chosenEngine.label}») غير فعّال حالياً (${chosenEngine.stateLabel}). ${
         chosenEngine.setupHint ?? 'يرجى تشغيل الخدمة المحلية أو اختيار محرّك فعّال.'
@@ -697,6 +718,7 @@ export default function OcrConverterView({
     enginesStatus,
     selectedEngine,
     preferences.enableProviderFallback,
+    preferences.strictPrivacyMode,
     sendImageFileToOcrApi,
     suggestedDocxName,
     autoDownloadDocx,
@@ -1648,6 +1670,15 @@ export default function OcrConverterView({
           </div>
         )}
 
+        {preferences.strictPrivacyMode && (
+          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534]">
+            <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#15803D]" />
+            <div className="leading-relaxed">
+              وضع الخصوصية الصارم مفعّل: الاستخراج محصور بالمحرّكات المحلية (Ollama / Python) ويُحظر أي إرسال سحابي إلى Google Gemini.
+            </div>
+          </div>
+        )}
+
         {errorMessage && (
           <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -1662,7 +1693,12 @@ export default function OcrConverterView({
           engines={enginesStatus.engines}
           defaultEngineA={selectedEngine}
           promptProfile="auto"
-          enableFallback={preferences.enableProviderFallback}
+          enableFallback={
+            preferences.strictPrivacyMode
+              ? false
+              : preferences.enableProviderFallback
+          }
+          strictPrivacyMode={preferences.strictPrivacyMode}
           sampleOptions={sampleOptions}
           onPrepareSampleFile={handlePrepareSampleFile}
           onAdoptEngine={(winnerId) => setSelectedEngine(winnerId)}

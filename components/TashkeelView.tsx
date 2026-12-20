@@ -32,6 +32,7 @@ import {
 interface TashkeelViewProps {
   initialText?: string;
   initialTextVersion?: number;
+  strictPrivacyMode?: boolean;
   onShowToast?: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -84,6 +85,7 @@ function countDiacritics(text: string): number {
 export default function TashkeelView({
   initialText,
   initialTextVersion = 0,
+  strictPrivacyMode = false,
   onShowToast,
 }: TashkeelViewProps) {
   const [inputText, setInputText] = useState(initialText ?? '');
@@ -91,8 +93,9 @@ export default function TashkeelView({
   const [level, setLevel] = useState<TashkeelLevel>('full');
   const [protectQuranQuotes, setProtectQuranQuotes] = useState(true);
   const [protectMasoomQuotes, setProtectMasoomQuotes] = useState(false);
-  const [selectedEngine, setSelectedEngine] =
-    useState<TashkeelEngineId>('gemini');
+  const [selectedEngine, setSelectedEngine] = useState<TashkeelEngineId>(
+    strictPrivacyMode ? 'qwen_ar_gec' : 'gemini'
+  );
 
   const [engineStatus, setEngineStatus] = useState<TashkeelEngineStatus | null>(
     null
@@ -233,6 +236,16 @@ export default function TashkeelView({
       return;
     }
 
+    if (strictPrivacyMode && selectedEngine === 'gemini') {
+      setErrorState({
+        title: 'الإرسال السحابي محظور',
+        message:
+          'تم حظر التشكيل السحابي عبر Google Gemini لأن «وضع الخصوصية الصارم (محلي فقط)» مفعّل. اختر محرّك Qwen-Ar-GEC المحلي أو عطّل الوضع من «إعدادات المحرّك».',
+        httpStatus: 403,
+      });
+      return;
+    }
+
     const chunks = splitTextIntoTashkeelChunks(
       trimmed,
       TASHKEEL_CHUNK_TARGET_CHARS
@@ -270,6 +283,7 @@ export default function TashkeelView({
             protectQuranQuotes,
             protectMasoomQuotes,
             engine: selectedEngine,
+            strictPrivacyMode,
           }),
         });
 
@@ -433,6 +447,15 @@ export default function TashkeelView({
           <span>تحديث حالة المحرّك</span>
         </button>
       </div>
+
+      {strictPrivacyMode && (
+        <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534]">
+          <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#15803D]" />
+          <div className="leading-relaxed">
+            وضع الخصوصية الصارم مفعّل: التشكيل محصور بالمحرّك المحلي (Qwen-Ar-GEC) ويُحظر أي إرسال سحابي إلى Google Gemini.
+          </div>
+        </div>
+      )}
 
       {/* Engine Selector Row: Qwen-Ar-GEC (Primary) + Optional Gemini Backup */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

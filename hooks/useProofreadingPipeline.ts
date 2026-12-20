@@ -325,6 +325,10 @@ export function useProofreadingPipeline({
       severity: 'confirmed' | 'possible';
       ruleName: string;
       reason: string;
+      startOffset?: number;
+      endOffset?: number;
+      contextBefore?: string;
+      contextAfter?: string;
     };
 
     let aiCounter = 1;
@@ -366,6 +370,10 @@ export function useProofreadingPipeline({
           grammarSeverity: w.severity,
           grammarDiscipline: w.discipline,
           isAdvisory: w.original === w.suggested,
+          startOffset: w.startOffset,
+          endOffset: w.endOffset,
+          contextBefore: w.contextBefore,
+          contextAfter: w.contextAfter,
         });
       }
       seenByParagraph.set(paragraphId, seen);
@@ -751,6 +759,10 @@ export function useProofreadingPipeline({
         ruleName: string;
         reason: string;
         reference?: string;
+        startOffset?: number;
+        endOffset?: number;
+        contextBefore?: string;
+        contextAfter?: string;
       }>;
     };
 
@@ -782,6 +794,10 @@ export function useProofreadingPipeline({
             reason: aiEdit.reason,
             reference: aiEdit.reference,
             status: isStyleSuggestion ? 'pending' : 'accepted',
+            startOffset: aiEdit.startOffset,
+            endOffset: aiEdit.endOffset,
+            contextBefore: aiEdit.contextBefore,
+            contextAfter: aiEdit.contextAfter,
           });
         }
 
@@ -1121,6 +1137,10 @@ export function useProofreadingPipeline({
           severity: 'confirmed' | 'possible';
           ruleName: string;
           reason: string;
+          startOffset?: number;
+          endOffset?: number;
+          contextBefore?: string;
+          contextAfter?: string;
         };
 
         let aiWarnings = getCachedAiResult<AiWarn[]>(cacheKey);
@@ -1194,6 +1214,10 @@ export function useProofreadingPipeline({
             grammarSeverity: w.severity,
             grammarDiscipline: w.discipline,
             isAdvisory: w.original === w.suggested,
+            startOffset: w.startOffset,
+            endOffset: w.endOffset,
+            contextBefore: w.contextBefore,
+            contextAfter: w.contextAfter,
           });
         }
 

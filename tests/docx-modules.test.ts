@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { computeSourcesTableWidths } from '../lib/docx/sources-table';
 import { diffArabicTokens, tokenizeArabicForDiff } from '../lib/docx/diff';
 import { escapeXml, mapStyleLabel } from '../lib/docx/xml-utils';
+import { UNSUPPORTED_COMPLEX_TAGS } from '../lib/docx/constants';
 import {
   buildDocxBufferFromOcrPages,
   extractLeadingFootnoteNumber,
@@ -114,5 +115,42 @@ describe('lib/docx/ocr-builder — OCR parsing & native DOCX generation', () => 
     assert.ok(docXml && docXml.includes('<w:footnoteReference w:id="1"/>'));
     assert.ok(fnXml && fnXml.includes('بحار الأنوار'));
     assert.ok(relsXml && relsXml.includes('footnotes.xml'));
+  });
+
+  it('preserves complex Word XML structures (table, hyperlink, drawing, footnote) intact on round-trip zip inspection', async () => {
+    const baseBuf = await buildDocxBufferFromOcrPages([
+      '# الباب الأول\nنص تجريبي (١).\n---\n(١) الكافي، ج١، ص٢.',
+    ]);
+    const zip = await JSZip.loadAsync(baseBuf);
+    const originalDocXml = await zip.file('word/document.xml')?.async('string');
+    assert.ok(originalDocXml);
+
+    const complexSnippet = [
+      '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>خلية جدول</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      '<w:p><w:hyperlink r:id="rId99"><w:r><w:t>رابط مرجعي</w:t></w:r></w:hyperlink></w:p>',
+      '<w:p><w:r><w:drawing><wp:inline/></w:drawing></w:r></w:p>',
+    ].join('');
+
+    const injectedXml = originalDocXml.replace('</w:body>', `${complexSnippet}</w:body>`);
+    zip.file('word/document.xml', injectedXml);
+
+    const roundTripBuf = await zip.generateAsync({ type: 'arraybuffer' });
+    const reopened = await JSZip.loadAsync(roundTripBuf);
+    const reopenedDocXml = await reopened.file('word/document.xml')?.async('string');
+    const reopenedFnXml = await reopened.file('word/footnotes.xml')?.async('string');
+
+    assert.ok(reopenedDocXml);
+    assert.ok(reopenedDocXml.includes('<w:tbl>'));
+    assert.ok(reopenedDocXml.includes('<w:hyperlink r:id="rId99">'));
+    assert.ok(reopenedDocXml.includes('<w:drawing>'));
+    assert.ok(reopenedFnXml && reopenedFnXml.includes('الكافي'));
+
+    const guardedTags = new Set(UNSUPPORTED_COMPLEX_TAGS.map((t) => t.tag));
+    assert.ok(guardedTags.has('hyperlink'));
+    assert.ok(guardedTags.has('drawing'));
+    assert.ok(guardedTags.has('txbxContent'));
+    assert.ok(guardedTags.has('fldChar'));
+    assert.ok(guardedTags.has('commentRangeStart'));
+    assert.ok(guardedTags.has('ins'));
   });
 });

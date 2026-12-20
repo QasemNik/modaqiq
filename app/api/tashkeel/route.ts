@@ -152,6 +152,36 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (
+    body.strictPrivacyMode !== undefined &&
+    typeof body.strictPrivacyMode !== 'boolean'
+  ) {
+    return NextResponse.json(
+      {
+        error: 'قيمة الحقل strictPrivacyMode يجب أن تكون منطقية (boolean).',
+        errorCode: 'HTTP_400',
+        errorTitle: 'طلب غير صالح (400)',
+        httpStatus: 400,
+      },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const strictPrivacyMode = body.strictPrivacyMode === true;
+  if (strictPrivacyMode && rawEngine === 'gemini') {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          'تم حظر التشكيل السحابي عبر Google Gemini لأن «وضع الخصوصية الصارم (محلي فقط)» مفعّل. عطّل هذا الوضع من الإعدادات أو اختر محرّك Qwen-Ar-GEC المحلي.',
+        errorCode: 'HTTP_403',
+        errorTitle: 'الإرسال السحابي محظور (403)',
+        httpStatus: 403,
+      },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
+
   const protectQuranQuotes =
     typeof body.protectQuranQuotes === 'boolean' ? body.protectQuranQuotes : true;
   const protectMasoomQuotes =

@@ -32,6 +32,7 @@ interface OcrComparisonPanelProps {
   defaultEngineA: OcrEngineId;
   promptProfile: OcrPromptProfile;
   enableFallback: boolean;
+  strictPrivacyMode?: boolean;
   sampleOptions: Array<{ value: number; label: string }>;
   onPrepareSampleFile: (sampleValue: number) => Promise<File>;
   onAdoptEngine: (engineId: OcrEngineId) => void;
@@ -43,6 +44,7 @@ export default function OcrComparisonPanel({
   defaultEngineA,
   promptProfile,
   enableFallback,
+  strictPrivacyMode = false,
   sampleOptions,
   onPrepareSampleFile,
   onAdoptEngine,
@@ -77,7 +79,11 @@ export default function OcrComparisonPanel({
     formData.append('file', preparedFile);
     formData.append('engineId', targetEngine);
     formData.append('promptProfile', promptProfile);
-    formData.append('enableProviderFallback', String(enableFallback));
+    formData.append(
+      'enableProviderFallback',
+      String(strictPrivacyMode ? false : enableFallback)
+    );
+    formData.append('strictPrivacyMode', String(strictPrivacyMode));
 
     const res = await fetch('/api/ocr', {
       method: 'POST',

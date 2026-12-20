@@ -757,6 +757,7 @@ export default function EditorialApp() {
             <TashkeelView
               initialText={tashkeelDraftText}
               initialTextVersion={tashkeelDraftKey}
+              strictPrivacyMode={enginePrefs.strictPrivacyMode}
               onShowToast={showToast}
             />
           )}

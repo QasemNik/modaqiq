@@ -449,7 +449,7 @@ describe('Section 7: Audit Hardening & Edge Cases', () => {
     try {
       process.env.GEMINI_MODEL = 'Gemini 2.5 flash';
       process.env.GEMINI_API_KEY = 'test-key-present';
-      process.env.AI_PROVIDER = 'openai_compatible';
+      process.env.AI_PROVIDER = 'legacy_ignored_provider';
 
       const status = getServerAiConfigStatus();
       assert.equal(status.providers.gemini.model, 'gemini-4-hydrogen');

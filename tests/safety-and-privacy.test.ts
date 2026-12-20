@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_EDITORIAL_RULES } from '../lib/default-rules';
 import {
   applyEditorialPatchSafely,
+  locateUniqueEditTarget,
   recomputeParagraphTextFromEdits,
   replaceRespectingArabicWordBoundaries,
   runDeterministicRulesOnParagraphs,
@@ -97,6 +98,23 @@ describe('Targeted single-occurrence replacement & EditorialPatch', () => {
       'document'
     );
     assert.equal(recomputed, 'قال علي إن الكتاب موضوع على الطاولة.');
+  });
+
+  it('auto-locates exact offsets and context only when a match is unique', () => {
+    const uniqueText = 'قال المحقق إن الكتاب نفيس جداً.';
+    const target = locateUniqueEditTarget(uniqueText, 'نفيس');
+    assert.ok(target);
+    assert.equal(
+      uniqueText.slice(target.startOffset, target.endOffset),
+      'نفيس'
+    );
+    assert.equal(target.contextBefore, 'قال المحقق إن الكتاب ');
+    assert.equal(target.contextAfter, ' جداً.');
+
+    // Repeated word: must return undefined rather than guessing an offset
+    assert.equal(locateUniqueEditTarget(sentence, 'علي'), undefined);
+    // Missing or partial-word match: must return undefined
+    assert.equal(locateUniqueEditTarget(uniqueText, 'حقق'), undefined);
   });
 });
 

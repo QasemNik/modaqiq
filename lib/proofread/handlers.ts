@@ -7,6 +7,7 @@ import {
 import {
   extractProtectedSpans,
   hasCorruptedEmbeddedIlla,
+  locateUniqueEditTarget,
   replaceRespectingArabicWordBoundaries,
 } from '@/lib/rule-engine';
 import { excerptExistsOutsideProtectedQuotes } from '@/lib/arabic-grammar-audit';
@@ -140,30 +141,38 @@ export async function proofreadBatch(
 
               return true;
             })
-            .map((e) => ({
-              original: e.original,
-              suggested: e.suggested,
-              category: normalizeGeneralEditCategory(e.category),
-              ruleName:
-                typeof e.ruleName === 'string' && e.ruleName
-                  ? e.ruleName
-                  : 'تدقيق لغوي',
-              reason:
-                typeof e.reason === 'string' && e.reason
-                  ? e.reason
-                  : 'تصحيح لغوي وفق القواعد العربية المعتمدة.',
-              reference:
-                typeof e.reference === 'string' ? e.reference : undefined,
-            }))
+            .map((e) => {
+              const target = sourceText
+                ? locateUniqueEditTarget(sourceText, e.original)
+                : undefined;
+              return {
+                original: e.original,
+                suggested: e.suggested,
+                category: normalizeGeneralEditCategory(e.category),
+                ruleName:
+                  typeof e.ruleName === 'string' && e.ruleName
+                    ? e.ruleName
+                    : 'تدقيق لغوي',
+                reason:
+                  typeof e.reason === 'string' && e.reason
+                    ? e.reason
+                    : 'تصحيح لغوي وفق القواعد العربية المعتمدة.',
+                reference:
+                  typeof e.reference === 'string' ? e.reference : undefined,
+                ...(target ?? {}),
+              };
+            })
         : [];
 
       let rebuilt = sourceText;
       for (const edit of safeEdits) {
         if (edit.category === 'style') continue;
+        const stepTarget = locateUniqueEditTarget(rebuilt, edit.original);
         const candidate = replaceRespectingArabicWordBoundaries(
           rebuilt,
           edit.original,
-          edit.suggested
+          edit.suggested,
+          stepTarget
         );
         if (!sourceHasEmbeddedIlla && hasCorruptedEmbeddedIlla(candidate)) {
           continue;
@@ -358,7 +367,10 @@ export async function runGrammarAuditBatch(
         const warnings = extractGecWarningsFromDiff(para.text, correctedText, {
           skipProtectedQuotes,
           glossaryTerms,
-        });
+        }).map((w) => ({
+          ...w,
+          ...(locateUniqueEditTarget(para.text, w.original) ?? {}),
+        }));
         gecResults.push({
           paragraphId: para.id,
           warnings,
@@ -475,22 +487,28 @@ export async function runGrammarAuditBatch(
               }
               return true;
             })
-            .map((w) => ({
-              original: w.original,
-              suggested: w.suggested,
-              discipline: w.discipline === 'sarf' ? 'sarf' : 'nahw',
-              severity: w.severity === 'possible' ? 'possible' : 'confirmed',
-              ruleName:
-                typeof w.ruleName === 'string' && w.ruleName.trim()
-                  ? w.ruleName.trim()
-                  : w.discipline === 'sarf'
-                    ? 'تنبيه صرفي'
-                    : 'تنبيه نحوي',
-              reason:
-                typeof w.reason === 'string' && w.reason.trim()
-                  ? w.reason.trim()
-                  : 'موضع يحتاج مراجعة وفق قواعد النحو والصرف العربي.',
-            }))
+            .map((w) => {
+              const target = sourceText
+                ? locateUniqueEditTarget(sourceText, w.original)
+                : undefined;
+              return {
+                original: w.original,
+                suggested: w.suggested,
+                discipline: w.discipline === 'sarf' ? 'sarf' : 'nahw',
+                severity: w.severity === 'possible' ? 'possible' : 'confirmed',
+                ruleName:
+                  typeof w.ruleName === 'string' && w.ruleName.trim()
+                    ? w.ruleName.trim()
+                    : w.discipline === 'sarf'
+                      ? 'تنبيه صرفي'
+                      : 'تنبيه نحوي',
+                reason:
+                  typeof w.reason === 'string' && w.reason.trim()
+                    ? w.reason.trim()
+                    : 'موضع يحتاج مراجعة وفق قواعد النحو والصرف العربي.',
+                ...(target ?? {}),
+              };
+            })
         : [];
 
       return {

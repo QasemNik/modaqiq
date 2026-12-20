@@ -30,6 +30,10 @@ export interface AiEditItem {
   ruleName: string;
   reason: string;
   reference?: string;
+  startOffset?: number;
+  endOffset?: number;
+  contextBefore?: string;
+  contextAfter?: string;
 }
 
 export interface AiParagraphResult {
@@ -51,6 +55,10 @@ export interface AiGrammarWarningItem {
   severity: GrammarSeverity;
   ruleName: string;
   reason: string;
+  startOffset?: number;
+  endOffset?: number;
+  contextBefore?: string;
+  contextAfter?: string;
 }
 
 export interface AiGrammarParagraphResult {
