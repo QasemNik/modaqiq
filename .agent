@@ -16,7 +16,7 @@
 ## 3. Tech Stack & Hybrid AI Architecture
 - **Framework**: Next.js 15+ (App Router), React 19, TypeScript (strict), Tailwind CSS v4 (`@import "tailwindcss";` in `app/globals.css`), ESLint v9 flat config (`eslint.config.mjs`).
 - **Icons**: `lucide-react` only (no custom hand-drawn SVGs).
-- **DOCX Engine**: Browser-local OpenXML manipulation via `jszip` + `diff` (fails explicitly on oversized/malformed `footnotes.xml` instead of silently skipping; runs a conservative pre-flight structure guard before modifying paragraphs so complex Word structures like hyperlinks, fields, drawings, comments, math, pre-existing Track Changes, mid-paragraph footnote anchors, or mixed inline formatting block risky `.docx` export rather than silently corrupting formatting; writes native Word `<w:ins>` / `<w:del>` Track Changes; optionally enforces `Lotus Linotype` 14pt and appends the Page-12 `جدول المصادر` table).
+- **DOCX Engine**: Browser-local OpenXML manipulation via `jszip` + `diff` (fails explicitly on oversized/malformed `footnotes.xml` instead of silently skipping; preserves simple mixed inline formatting `<w:rPr>` such as bold, italic, underline, color, font, and size at run-level granularity while strictly blocking complex Word XML tags like hyperlinks, fields, drawings, comments, math, pre-existing Track Changes, and mid-paragraph footnote anchors via `lib/docx/preservation.ts`; writes native Word `<w:ins>` / `<w:del>` Track Changes; optionally enforces `Lotus Linotype` 14pt and appends the Page-12 `جدول المصادر` table).
 - **Stage 1 — 100% Offline Deterministic Engine** (`/lib/rule-engine.ts` + `/lib/default-rules.ts`): Pre-compiles active rules once per pass (`compileEditorialRules`) and executes locally in the browser in milliseconds, even on 500-page books.
 - **Stage 2 — Optional Dual-Provider Proofreading & Multi-Engine Arabic OCR** (`/lib/ai-provider.ts` + `/app/api/proofread/route.ts` + `/app/api/ocr/route.ts` + `/app/api/ai-config/route.ts` + `/lib/pdf-client.ts`):
   - **Google Gemini Direct** (`@google/genai` via `GEMINI_API_KEY` and optional `GEMINI_MODEL`). Supports both Gemini 2.5 (`thinkingBudget`) and Gemini 3/4 (`thinkingLevel`) automatically via `buildGeminiThinkingConfig()`.
@@ -53,16 +53,18 @@
   - `default-rules.ts` — Official PDF stylebook rules + `useSyncExternalStore` localStorage store (with Arabic Unicode word-boundary protection for `إلّا`).
   - `engine-preferences.ts` — Engine mode, depth, provider, and fallback store (`useSyncExternalStore`).
   - `theme-preferences.ts` — 8-theme (`light-paper`, `light-parchment`, `light-crisp`, `light-sand`, `light-sage`, `light-lavender`, `dark-emerald`, `dark-ink`) store (`useSyncExternalStore`).
-  - `rule-engine.ts` — Pre-compiled regex rule runner, Arabic word-boundary replacement guard, ReDoS validator, JSON rule sanitizer, source extractor, and edit recomputer.
+  - `rule-engine.ts` — Pre-compiled regex rule runner, ReDoS validator, JSON rule sanitizer, source extractor, and edit recomputer (delegating targeted patching & Arabic word-boundary guards to `rules/patching.ts`).
+  - `rules/` — Modular deterministic rule helpers (`patching.ts`).
   - `docx-engine.ts` — OpenXML `.docx` parser, Track Changes writer, Sources Table generator, OCR-to-DOCX builder (`buildDocxBufferFromOcrPages`), and sample `.docx` builder.
   - `pdf-client.ts` — Browser-only PDF.js (`pdfjs-dist` + `/public/pdf.worker.min.mjs`) digital vs. scanned/garbled Arabic page classifier and 150/200/300 DPI grayscale+contrast Canvas preprocessor.
   - `ocr-prompts.ts` — Dedicated anti-hallucination Arabic OCR system prompts (`strict_vlm` 7-rule prompt + `compact_specialized` prompt for sub-2B local OCR VLMs like Nuqta 0.8B / Qari-OCR) and Arabic diacritic counters.
   - `compliance-audit.ts` — Automated checklist auditing document compliance against PDF pages 4–13.
   - `stylebook-data.ts` — Certified resources (p. 11) and Shia Hadith century chronology (p. 13).
   - `report-export.ts` — Printable HTML audit report + Sources Table exporter (HTML-escaped).
-  - `ai-provider.ts` — Server-only multi-provider AI router (Google Gemini + Local Ollama `ollama_gec`/Tashkeel + Mistral OCR + Ollama Local OCR discovery/execution + Python FastAPI Surya/PaddleOCR discovery/execution + Opt-in Fallback).
+  - `ai-provider.ts` — Server-only multi-provider AI router (Google Gemini + Local Ollama `ollama_gec`/Tashkeel + Mistral OCR + Ollama Local OCR discovery/execution + Python FastAPI Surya/PaddleOCR discovery/execution + Opt-in Fallback; error classification, timeouts, retries & metadata-host guard live in `ai/errors.ts`).
+  - `ai/` — Modular AI provider helpers (`errors.ts`).
   - `proofread/` — Modular proofreading helpers (`validation.ts`, `schemas.ts`, `prompts.ts`, `handlers.ts`) including `partitionInputParagraphs` (`skippedParagraphs`/`warnings` reporting) and automatic `locateUniqueEditTarget` offset/context attachment.
-  - `docx/` — Modular OpenXML helpers (`constants.ts`, `diff.ts`, `xml-utils.ts`, `sources-table.ts`, `ocr-builder.ts`).
+  - `docx/` — Modular OpenXML helpers (`constants.ts`, `diff.ts`, `preservation.ts`, `xml-utils.ts`, `sources-table.ts`, `ocr-builder.ts`).
 - `services/python-ocr/` — Enterprise offline Python FastAPI OCR microservice (`main.py`, `preprocess.py`, `engines.py`, `requirements.txt`, `Dockerfile`, `README.md`) supporting **Surya OCR** and **PaddleOCR** with magic-byte validation, `pypdfium2` rasterization, diacritic-safe contrast/deskew preprocessing, and optional Bearer token auth.
 
 ## 5. Non-Negotiable Arabic Stylebook Invariants (PDF Pages 4–13)

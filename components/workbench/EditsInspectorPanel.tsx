@@ -434,7 +434,7 @@ export default function EditsInspectorPanel({
 
         {/* Filter Bar */}
         {totalEditsCount > 0 && (
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="space-y-1.5">
             <select
               aria-label="تصفية حسب التصنيف"
               value={filterCategory}
@@ -442,7 +442,7 @@ export default function EditsInspectorPanel({
                 onChangeFilterCategory(e.target.value as EditCategory | 'all');
                 onChangeFilterRuleName('all');
               }}
-              className="text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md px-2 py-1.5 text-[#18231F] focus:outline-none focus:border-[#0F5C4D]"
+              className="w-full text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md px-2 py-1.5 text-[#18231F] focus:outline-none focus:border-[#0F5C4D]"
             >
               <option value="all">جميع التصنيفات</option>
               {allCategories.map((c) => (
@@ -452,19 +452,79 @@ export default function EditsInspectorPanel({
               ))}
             </select>
 
-            <select
-              aria-label="تصفية حسب الحالة"
-              value={filterStatus}
-              onChange={(e) =>
-                onChangeFilterStatus(e.target.value as EditStatus | 'all')
-              }
-              className="text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md px-2 py-1.5 text-[#18231F] focus:outline-none focus:border-[#0F5C4D]"
+            <div
+              role="group"
+              aria-label="تصفية سريعة حسب الحالة"
+              className="grid grid-cols-4 gap-1 bg-[#F1F3F0] p-0.5 rounded-lg border border-[#E1E5DF]"
             >
-              <option value="all">جميع الحالات</option>
-              <option value="accepted">المقبول ({stats.accepted})</option>
-              <option value="pending">قيد المراجعة ({stats.pending})</option>
-              <option value="rejected">المرفوض ({stats.rejected})</option>
-            </select>
+              {(
+                [
+                  { id: 'all', label: 'الكل', count: totalEditsCount },
+                  { id: 'pending', label: 'مراجعة', count: stats.pending },
+                  { id: 'accepted', label: 'مقبول', count: stats.accepted },
+                  { id: 'rejected', label: 'مرفوض', count: stats.rejected },
+                ] as const
+              ).map((item) => {
+                const isActive = filterStatus === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() =>
+                      onChangeFilterStatus(item.id as EditStatus | 'all')
+                    }
+                    className={`flex flex-col items-center justify-center rounded-md px-1 py-1 text-[10px] leading-tight transition-colors ${
+                      isActive
+                        ? 'bg-[#FFFFFF] text-[#0F5C4D] font-semibold border border-[#D4DCD1]'
+                        : 'text-[#5C6B65] hover:text-[#18231F] border border-transparent'
+                    }`}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <span className="font-mono text-[9px] tabular-nums opacity-85">
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] text-[#5C6B65] pt-0.5">
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#18231F]">
+                  J/K
+                </kbd>{' '}
+                تنقّل
+              </span>
+              <span>·</span>
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#15803D]">
+                  A
+                </kbd>{' '}
+                قبول
+              </span>
+              <span>·</span>
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#B91C1C]">
+                  R
+                </kbd>{' '}
+                رفض
+              </span>
+              <span>·</span>
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#18231F]">
+                  U
+                </kbd>{' '}
+                تعليق
+              </span>
+              <span>·</span>
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#18231F]">
+                  G
+                </kbd>{' '}
+                معجم
+              </span>
+            </div>
           </div>
         )}
       </div>

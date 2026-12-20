@@ -633,6 +633,20 @@ export default function EditorialApp() {
           document={document}
           exportMode={exportMode}
           themeId={activeTheme}
+          strictPrivacyMode={enginePrefs.strictPrivacyMode}
+          onToggleStrictPrivacy={() => {
+            const next = !enginePrefs.strictPrivacyMode;
+            handleUpdatePreferences({
+              strictPrivacyMode: next,
+              ...(next ? { enableProviderFallback: false } : {}),
+            });
+            showToast(
+              'success',
+              next
+                ? 'تم تفعيل وضع الخصوصية الصارم (محلي فقط) — تُحجب الطلبات السحابية تلقائياً.'
+                : 'تم تعطيل وضع الخصوصية الصارم — يمكنك الآن استخدام المحرّكات المحلية أو السحابية.'
+            );
+          }}
           onSelectTheme={handleSelectTheme}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onTriggerUpload={() => fileInputRef.current?.click()}

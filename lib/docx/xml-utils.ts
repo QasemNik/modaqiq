@@ -1,7 +1,6 @@
 import { DocParagraph } from '@/lib/types';
 import {
   RPR_ELEMENT_ORDER,
-  UNSUPPORTED_COMPLEX_TAGS,
   W_NS,
   WORD_ID_TAG_NAMES,
   XML_NS,
@@ -84,17 +83,6 @@ export function countWords(paragraphs: DocParagraph[]): number {
   }, 0);
 }
 
-export function isInsideAlternateContentFallback(pEl: Element): boolean {
-  let cur: Node | null = pEl.parentNode;
-  while (cur && cur.nodeType === Node.ELEMENT_NODE) {
-    if ((cur as Element).localName === 'Fallback') {
-      return true;
-    }
-    cur = cur.parentNode;
-  }
-  return false;
-}
-
 export function findTemplateRunProperties(pEl: Element): Element | null {
   const runs = Array.from(pEl.getElementsByTagNameNS(W_NS, 'r'));
   for (const run of runs) {
@@ -166,44 +154,6 @@ export function applyLotusLinotype14ToRPr(
   }
 
   return target;
-}
-
-export function detectUnsupportedParagraphStructures(pEl: Element): string[] {
-  const reasons = new Set<string>();
-
-  const allElements = Array.from(pEl.getElementsByTagName('*'));
-  for (const el of allElements) {
-    const local = el.localName;
-    for (const rule of UNSUPPORTED_COMPLEX_TAGS) {
-      if (local === rule.tag) {
-        reasons.add(rule.label);
-      }
-    }
-    if (local === 'bookmarkStart') {
-      const name = el.getAttributeNS(W_NS, 'name') || el.getAttribute('w:name') || '';
-      if (name && name !== '_GoBack' && !name.startsWith('_Hlk')) {
-        reasons.add('إشارات مرجعية داخلية (Bookmarks)');
-      }
-    }
-  }
-
-  const directChildren = Array.from(pEl.childNodes);
-  for (const child of directChildren) {
-    if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const el = child as Element;
-    if (el.localName !== 'r') continue;
-
-    const hasRef =
-      el.getElementsByTagNameNS(W_NS, 'footnoteReference').length > 0 ||
-      el.getElementsByTagNameNS(W_NS, 'endnoteReference').length > 0;
-    const hasAnyTextTag = el.getElementsByTagNameNS(W_NS, 't').length > 0;
-
-    if (hasRef && hasAnyTextTag) {
-      reasons.add('إحالة هامش مدمجة داخل نفس مقطع النص');
-    }
-  }
-
-  return Array.from(reasons);
 }
 
 export function createTextRun(

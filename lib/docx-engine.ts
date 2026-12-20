@@ -29,16 +29,20 @@ import {
   applyLotusLinotypeToStylesXml,
   countWords,
   createTextRun,
-  detectUnsupportedParagraphStructures,
   escapeXml,
   findMaxExistingWordId,
   findTemplateRunProperties,
   getParagraphStyle,
   getParagraphText,
   insertRPrChildInOrder,
-  isInsideAlternateContentFallback,
   mapStyleLabel,
 } from './docx/xml-utils';
+import {
+  detectUnsupportedParagraphStructures,
+  extractParagraphRunLayout,
+  findRPrForOffset,
+  isInsideAlternateContentFallback,
+} from './docx/preservation';
 import { appendSourcesTableToDocumentXml } from './docx/sources-table';
 import { buildDocxBufferFromOcrPages } from './docx/ocr-builder';
 
@@ -286,94 +290,6 @@ export async function parseDocxBuffer(
     footnoteCount,
     estimatedPages,
   };
-}
-
-interface ParagraphTextRunSpan {
-  start: number;
-  end: number;
-  text: string;
-  rPr: Element | null;
-}
-
-interface ParagraphAnchorItem {
-  offset: number;
-  element: Element;
-  isLeadingFootnoteRef: boolean;
-}
-
-function extractParagraphRunLayout(
-  xmlDoc: Document,
-  pEl: Element,
-  enforceLotusFont: boolean,
-  enforceSize14: boolean
-): {
-  textSpans: ParagraphTextRunSpan[];
-  anchors: ParagraphAnchorItem[];
-  reconstructedText: string;
-} {
-  const textSpans: ParagraphTextRunSpan[] = [];
-  const anchors: ParagraphAnchorItem[] = [];
-  let cursor = 0;
-
-  const directChildren = Array.from(pEl.childNodes);
-  for (const child of directChildren) {
-    if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const el = child as Element;
-    if (el.localName !== 'r') continue;
-
-    const hasFootnoteRefTag = el.getElementsByTagNameNS(W_NS, 'footnoteRef').length > 0;
-    const hasAnchorTag =
-      hasFootnoteRefTag ||
-      el.getElementsByTagNameNS(W_NS, 'footnoteReference').length > 0 ||
-      el.getElementsByTagNameNS(W_NS, 'endnoteReference').length > 0;
-    const text = getParagraphText(el);
-
-    if (hasAnchorTag && !text) {
-      anchors.push({
-        offset: cursor,
-        element: el.cloneNode(true) as Element,
-        isLeadingFootnoteRef: hasFootnoteRefTag && cursor === 0,
-      });
-      continue;
-    }
-
-    if (text.length > 0) {
-      const existingRPr = el.getElementsByTagNameNS(W_NS, 'rPr')[0] || null;
-      const resolvedRPr = enforceLotusFont
-        ? applyLotusLinotype14ToRPr(xmlDoc, existingRPr, enforceSize14)
-        : existingRPr
-          ? (existingRPr.cloneNode(true) as Element)
-          : null;
-      textSpans.push({
-        start: cursor,
-        end: cursor + text.length,
-        text,
-        rPr: resolvedRPr,
-      });
-      cursor += text.length;
-    }
-  }
-
-  return {
-    textSpans,
-    anchors,
-    reconstructedText: textSpans.map((s) => s.text).join(''),
-  };
-}
-
-function findRPrForOffset(
-  textSpans: ParagraphTextRunSpan[],
-  offset: number,
-  fallbackRPr: Element | null
-): Element | null {
-  if (textSpans.length === 0) return fallbackRPr;
-  for (const span of textSpans) {
-    if (offset >= span.start && offset < span.end) {
-      return span.rPr;
-    }
-  }
-  if (offset <= 0) return textSpans[0].rPr;
-  return textSpans[textSpans.length - 1].rPr;
 }
 
 /**
