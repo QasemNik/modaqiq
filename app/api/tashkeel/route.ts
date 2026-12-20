@@ -5,6 +5,7 @@ import {
   getTashkeelEngineStatus,
 } from '@/lib/ai-provider';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { checkOptionalApiAuth } from '@/lib/api-auth';
 import { TashkeelEngineId, TashkeelLevel } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,10 @@ const MAX_TASHKEEL_TEXT_CHARS = 12_000;
 const VALID_LEVELS = new Set<TashkeelLevel>(['full', 'case_endings', 'light']);
 const VALID_ENGINES = new Set<TashkeelEngineId>(['qwen_ar_gec', 'gemini']);
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   try {
     const status = await getTashkeelEngineStatus();
     return NextResponse.json({ status }, { headers: NO_STORE_HEADERS });
@@ -40,6 +44,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   const rate = checkRateLimit(req, {
     scope: 'api_tashkeel_ip',
     maxRequests: 25,

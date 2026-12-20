@@ -13,6 +13,7 @@ import {
   sanitizeOcrPromptProfile,
 } from '@/lib/ocr-prompts';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { checkOptionalApiAuth } from '@/lib/api-auth';
 
 export const maxDuration = 60;
 
@@ -87,7 +88,10 @@ function detectVerifiedMimeType(bytes: Uint8Array): string | null {
  * Safe read-only status endpoint reporting which free OCR engines (Google Gemini free tier,
  * local Ollama models: Nuqta 0.8B / Qari-OCR / Gemma 4, and local Python FastAPI: Surya / PaddleOCR) are ready.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   try {
     const status = await getOcrEnginesStatus();
     return NextResponse.json(status, { headers: NO_STORE_HEADERS });
@@ -108,6 +112,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   const rate = checkRateLimit(req, {
     scope: 'api_ocr_ip',
     maxRequests: 30,

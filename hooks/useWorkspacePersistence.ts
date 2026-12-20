@@ -31,6 +31,7 @@ import {
   saveWorkspaceSession,
   WorkspaceDocumentSummary,
 } from '@/lib/session-storage';
+import { formatAppError } from '@/lib/error-messages';
 
 interface UseWorkspacePersistenceParams {
   document: EditorialDocument | null;
@@ -85,24 +86,37 @@ export function useWorkspacePersistence({
   );
 
   const refreshRecentDocuments = useCallback(async () => {
-    const list = await listWorkspaceDocuments();
-    setRecentDocuments(list);
-  }, []);
+    try {
+      const list = await listWorkspaceDocuments();
+      setRecentDocuments(list);
+    } catch (err) {
+      showToast(
+        'error',
+        formatAppError(err, 'تعذّر تحديث قائمة الفصول المحفوظة محلياً.')
+      );
+    }
+  }, [showToast]);
 
   // Check browser IndexedDB on mount for auto-saved session + multi-chapter history
   useEffect(() => {
     let active = true;
-    Promise.all([loadWorkspaceSession(), listWorkspaceDocuments()]).then(
-      ([saved, docs]) => {
+    Promise.all([loadWorkspaceSession(), listWorkspaceDocuments()])
+      .then(([saved, docs]) => {
         if (!active) return;
         if (saved) setRestorableSession(saved);
         setRecentDocuments(docs);
-      }
-    );
+      })
+      .catch((err) => {
+        if (!active) return;
+        showToast(
+          'error',
+          formatAppError(err, 'تعذّر قراءة الجلسة المحفوظة محلياً في المتصفح.')
+        );
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [showToast]);
 
   // Debounced auto-save to browser IndexedDB whenever document, edits, or sourcesTable change
   useEffect(() => {
@@ -119,12 +133,22 @@ export function useWorkspacePersistence({
         edits,
         sourcesTable,
         savedAt: Date.now(),
-      }).then(() => {
-        void refreshRecentDocuments();
-      });
+      })
+        .then(() => {
+          void refreshRecentDocuments();
+        })
+        .catch((err) => {
+          showToast(
+            'error',
+            formatAppError(
+              err,
+              'تعذّر الحفظ التلقائي للجلسة في مساحة التخزين المحلية للمتصفح.'
+            )
+          );
+        });
     }, 650);
     return () => clearTimeout(timer);
-  }, [document, edits, sourcesTable, refreshRecentDocuments]);
+  }, [document, edits, sourcesTable, refreshRecentDocuments, showToast]);
 
   // Warn user before closing or refreshing the tab when an active manuscript has edits
   useEffect(() => {
@@ -230,8 +254,11 @@ export function useWorkspacePersistence({
           'success',
           `تم فتح الفصل «${saved.fileName}» (${healedParagraphs.length} فقرة و ${saved.edits.length} ملاحظة).`
         );
-      } catch {
-        showToast('error', 'حدث خطأ أثناء فتح المستند المحفوظ.');
+      } catch (err) {
+        showToast(
+          'error',
+          formatAppError(err, 'حدث خطأ أثناء فتح المستند المحفوظ.')
+        );
       } finally {
         setLoadingRecentDocId(null);
       }
@@ -255,9 +282,16 @@ export function useWorkspacePersistence({
 
   const handleDeleteRecentDocument = useCallback(
     async (docId: string) => {
-      await deleteWorkspaceDocumentById(docId);
-      await refreshRecentDocuments();
-      showToast('success', 'تم حذف الفصل من سجل المستندات المحلية.');
+      try {
+        await deleteWorkspaceDocumentById(docId);
+        await refreshRecentDocuments();
+        showToast('success', 'تم حذف الفصل من سجل المستندات المحلية.');
+      } catch (err) {
+        showToast(
+          'error',
+          formatAppError(err, 'تعذّر حذف الفصل من سجل المستندات المحلية.')
+        );
+      }
     },
     [refreshRecentDocuments, showToast]
   );

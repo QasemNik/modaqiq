@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -970,9 +971,49 @@ export default function EngineSettingsView({
             </div>
           </div>
 
-          {/* Automatic Fallback Toggle (Opt-in, disabled by default for privacy) */}
+          {/* Strict Local-Only Privacy Guard */}
           <div className="pt-3 border-t border-[#ECEFE9] space-y-2.5">
             <label className="flex items-start justify-between gap-4 cursor-pointer">
+              <div className="space-y-0.5">
+                <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-[#18231F]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#0F5C4D]" />
+                  <span>وضع الخصوصية الصارم (محلي فقط — Strict Local Privacy)</span>
+                </div>
+                <p className="text-xs text-[#5C6B65] leading-relaxed">
+                  عند التفعيل: يحظر الخادم أي إرسال لنصوص المستند إلى Google Gemini السحابي،
+                  ويُعطّل التبديل الاحتياطي تلقائياً ويُجبر التدقيق الذكي على العمل عبر Ollama المحلي فقط.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={preferences.strictPrivacyMode}
+                onChange={(e) =>
+                  onUpdatePreferences({
+                    strictPrivacyMode: e.target.checked,
+                    ...(e.target.checked ? { enableProviderFallback: false } : {}),
+                  })
+                }
+                className="accent-[#0F5C4D] h-4 w-4 mt-1 shrink-0"
+              />
+            </label>
+
+            {preferences.strictPrivacyMode && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-xs text-[#166534] leading-relaxed">
+                <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#15803D]" />
+                <span>
+                  وضع الخصوصية الصارم مفعّل: لن يغادر أي نص حاسوبك إلى خدمات الذكاء الاصطناعي السحابية.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Automatic Fallback Toggle (Opt-in, disabled by default for privacy) */}
+          <div className="pt-3 border-t border-[#ECEFE9] space-y-2.5">
+            <label
+              className={`flex items-start justify-between gap-4 ${
+                preferences.strictPrivacyMode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+              }`}
+            >
               <div className="space-y-0.5">
                 <div className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-[#18231F]">
                   <ArrowLeftRight className="h-3.5 w-3.5 text-[#0F5C4D]" />
@@ -988,7 +1029,8 @@ export default function EngineSettingsView({
               </div>
               <input
                 type="checkbox"
-                checked={preferences.enableProviderFallback}
+                disabled={preferences.strictPrivacyMode}
+                checked={!preferences.strictPrivacyMode && preferences.enableProviderFallback}
                 onChange={(e) =>
                   onUpdatePreferences({ enableProviderFallback: e.target.checked })
                 }
@@ -998,14 +1040,16 @@ export default function EngineSettingsView({
 
             <div
               className={`flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed ${
-                preferences.enableProviderFallback
+                !preferences.strictPrivacyMode && preferences.enableProviderFallback
                   ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
                   : 'bg-[#F8F9F7] border-[#E1E5DF] text-[#5C6B65]'
               }`}
             >
               <AlertCircle
                 className={`h-4 w-4 shrink-0 mt-0.5 ${
-                  preferences.enableProviderFallback ? 'text-[#B45309]' : 'text-[#7C8B84]'
+                  !preferences.strictPrivacyMode && preferences.enableProviderFallback
+                    ? 'text-[#B45309]'
+                    : 'text-[#7C8B84]'
                 }`}
               />
               <span>

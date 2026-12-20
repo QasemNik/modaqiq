@@ -134,7 +134,7 @@ async function runInWorkerOrFallback<T>(
 export async function runDeterministicRulesInWorker(
   paragraphs: DocParagraph[],
   rules: EditorialRule[],
-  lateSourceWarningCentury = 11
+  lateSourceWarningCentury = 14
 ): Promise<{
   updatedParagraphs: DocParagraph[];
   edits: EditorialEdit[];

@@ -36,8 +36,79 @@ import {
   triageParagraphsForAi,
 } from '@/lib/ai-efficiency';
 import { QuranVerificationSummary } from './useQuranVerification';
+import { formatAppError } from '@/lib/error-messages';
 
 const AI_CHUNK_SIZE = 4;
+const AI_CLOUD_CONCURRENCY = 3;
+
+async function runChunksWithBoundedConcurrency<T>(
+  count: number,
+  concurrency: number,
+  signal: AbortSignal,
+  staggerMs: number,
+  task: (index: number, attemptSignal: AbortSignal) => Promise<T>,
+  onChunkDone: (index: number, result: T) => void
+): Promise<void> {
+  if (count === 0) return;
+  const effectiveConcurrency = Math.max(1, Math.min(concurrency, count));
+  const internalAbort = new AbortController();
+  const onOuterAbort = () => internalAbort.abort(signal.reason);
+
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  signal.addEventListener('abort', onOuterAbort, { once: true });
+
+  let nextIndex = 0;
+  let firstError: unknown = null;
+  let hasError = false;
+
+  const worker = async (workerId: number) => {
+    if (workerId > 0 && staggerMs > 0) {
+      await new Promise<void>((resolve, reject) => {
+        if (internalAbort.signal.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(resolve, workerId * staggerMs);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        internalAbort.signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    while (!hasError && !internalAbort.signal.aborted) {
+      const idx = nextIndex++;
+      if (idx >= count) break;
+      try {
+        const result = await task(idx, internalAbort.signal);
+        if (hasError || internalAbort.signal.aborted) break;
+        onChunkDone(idx, result);
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+          internalAbort.abort();
+        }
+        break;
+      }
+    }
+  };
+
+  try {
+    await Promise.all(
+      Array.from({ length: effectiveConcurrency }, (_, w) => worker(w))
+    );
+  } finally {
+    signal.removeEventListener('abort', onOuterAbort);
+  }
+
+  if (hasError) {
+    throw firstError;
+  }
+}
 
 interface UseProofreadingPipelineParams {
   document: EditorialDocument | null;
@@ -362,94 +433,129 @@ export function useProofreadingPipeline({
 
     const abortController = new AbortController();
     grammarAbortRef.current = abortController;
-    const chunkDelayMs = enginePrefs.preferredProvider === 'ollama_gec' ? 60 : 550;
+    const isLocalOllama =
+      enginePrefs.strictPrivacyMode || enginePrefs.preferredProvider === 'ollama_gec';
+    const concurrency = isLocalOllama ? 1 : AI_CLOUD_CONCURRENCY;
+    const staggerMs = isLocalOllama ? 0 : 180;
 
     let processedCount = triage.skippedCount + cacheHits;
+    let completedChunks = 0;
+    let serverSkippedCount = 0;
+    let nextApplyChunkIdx = 0;
+    const completedChunkMaps = new Array<
+      Map<string, CachedGrammarWarning[]> | undefined
+    >(chunks.length);
+
+    setGrammarAuditProgress({
+      running: true,
+      stage: 'ai',
+      currentChunk: 1,
+      totalChunks: chunks.length,
+      processedParagraphs: processedCount,
+      totalParagraphs,
+    });
 
     try {
-      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-        if (abortController.signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-        if (cIdx > 0) {
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, chunkDelayMs);
-            const onAbort = () => {
-              clearTimeout(timer);
-              reject(new DOMException('Aborted', 'AbortError'));
-            };
-            abortController.signal.addEventListener('abort', onAbort, {
-              once: true,
-            });
+      await runChunksWithBoundedConcurrency(
+        chunks.length,
+        concurrency,
+        abortController.signal,
+        staggerMs,
+        async (cIdx, attemptSignal) => {
+          const chunk = chunks[cIdx];
+          const res = await fetchProofreadWithPacing(
+            {
+              mode: 'grammar_audit',
+              paragraphs: chunk.map((p) => ({
+                id: p.id,
+                text: p.editedText || p.rawText,
+                styleName: p.styleName,
+                sourcePart: p.sourcePart,
+              })),
+              skipProtectedQuotes: enginePrefs.grammarAuditSkipQuotes,
+              glossaryTerms: bookGlossary,
+              reasoningDepth: enginePrefs.reasoningDepth,
+              preferredProvider: enginePrefs.preferredProvider,
+              enableProviderFallback: enginePrefs.strictPrivacyMode
+                ? false
+                : enginePrefs.enableProviderFallback,
+              strictPrivacyMode: enginePrefs.strictPrivacyMode,
+            },
+            attemptSignal
+          );
+
+          const rawBody = await res.text();
+          let data: {
+            error?: string;
+            skippedParagraphs?: Array<{ index: number; id?: string; reason: string }>;
+            results?: Array<{
+              paragraphId: string;
+              warnings: CachedGrammarWarning[];
+            }>;
+          } = {};
+          try {
+            data = rawBody ? JSON.parse(rawBody) : {};
+          } catch {
+            throw new Error(
+              `استغرق الخادم وقتاً أطول من المعتاد أثناء فحص الصرف والنحو (رمز الحالة ${res.status}). حاول مجدداً أو بدّل المزوّد من «إعدادات المحرّك».`
+            );
+          }
+
+          if (!res.ok) {
+            throw new Error(data.error || 'تعذّر إتمام فحص الصرف والنحو الذكي.');
+          }
+
+          if (Array.isArray(data.skippedParagraphs) && data.skippedParagraphs.length > 0) {
+            serverSkippedCount += data.skippedParagraphs.length;
+          }
+
+          const warningsByParaId = new Map<string, CachedGrammarWarning[]>();
+          for (const item of data.results ?? []) {
+            warningsByParaId.set(item.paragraphId, item.warnings ?? []);
+          }
+          return warningsByParaId;
+        },
+        (cIdx, warningsByParaId) => {
+          completedChunkMaps[cIdx] = warningsByParaId;
+          completedChunks += 1;
+          processedCount += chunks[cIdx].length;
+
+          let flushed = false;
+          while (
+            nextApplyChunkIdx < chunks.length &&
+            completedChunkMaps[nextApplyChunkIdx] !== undefined
+          ) {
+            const orderedMap = completedChunkMaps[nextApplyChunkIdx]!;
+            const orderedChunk = chunks[nextApplyChunkIdx];
+            for (const para of orderedChunk) {
+              const paraWarnings = orderedMap.get(para.id) ?? [];
+              setCachedAiResult(cacheKeyForPara(para), paraWarnings);
+              appendWarningsForParagraph(para.id, paraWarnings);
+            }
+            nextApplyChunkIdx += 1;
+            flushed = true;
+          }
+
+          if (flushed) {
+            const snapshot = [...accumulatedGrammarWarnings];
+            setEdits((prev) => [
+              ...prev.filter(
+                (e) => !e.isGrammarWarning && e.category !== 'grammar'
+              ),
+              ...snapshot,
+            ]);
+          }
+
+          setGrammarAuditProgress({
+            running: true,
+            stage: 'ai',
+            currentChunk: Math.min(chunks.length, completedChunks + 1),
+            totalChunks: chunks.length,
+            processedParagraphs: processedCount,
+            totalParagraphs,
           });
         }
-
-        const chunk = chunks[cIdx];
-        setGrammarAuditProgress({
-          running: true,
-          stage: 'ai',
-          currentChunk: cIdx + 1,
-          totalChunks: chunks.length,
-          processedParagraphs: processedCount,
-          totalParagraphs,
-        });
-
-        const res = await fetchProofreadWithPacing(
-          {
-            mode: 'grammar_audit',
-            paragraphs: chunk.map((p) => ({
-              id: p.id,
-              text: p.editedText || p.rawText,
-              styleName: p.styleName,
-              sourcePart: p.sourcePart,
-            })),
-            skipProtectedQuotes: enginePrefs.grammarAuditSkipQuotes,
-            glossaryTerms: bookGlossary,
-            reasoningDepth: enginePrefs.reasoningDepth,
-            preferredProvider: enginePrefs.preferredProvider,
-            enableProviderFallback: enginePrefs.enableProviderFallback,
-          },
-          abortController.signal
-        );
-
-        const rawBody = await res.text();
-        let data: {
-          error?: string;
-          results?: Array<{
-            paragraphId: string;
-            warnings: CachedGrammarWarning[];
-          }>;
-        } = {};
-        try {
-          data = rawBody ? JSON.parse(rawBody) : {};
-        } catch {
-          throw new Error(
-            `استغرق الخادم وقتاً أطول من المعتاد أثناء فحص الصرف والنحو (رمز الحالة ${res.status}). حاول مجدداً أو بدّل المزوّد من «إعدادات المحرّك».`
-          );
-        }
-
-        if (!res.ok) {
-          throw new Error(data.error || 'تعذّر إتمام فحص الصرف والنحو الذكي.');
-        }
-
-        const warningsByParaId = new Map<string, CachedGrammarWarning[]>();
-        for (const item of data.results ?? []) {
-          warningsByParaId.set(item.paragraphId, item.warnings ?? []);
-        }
-
-        for (const para of chunk) {
-          const paraWarnings = warningsByParaId.get(para.id) ?? [];
-          setCachedAiResult(cacheKeyForPara(para), paraWarnings);
-          appendWarningsForParagraph(para.id, paraWarnings);
-        }
-
-        processedCount += chunk.length;
-        const snapshot = [...accumulatedGrammarWarnings];
-        setEdits((prev) => [
-          ...prev.filter((e) => !e.isGrammarWarning && e.category !== 'grammar'),
-          ...snapshot,
-        ]);
-      }
+      );
 
       const confirmedCount = accumulatedGrammarWarnings.filter(
         (w) => w.grammarSeverity === 'confirmed'
@@ -469,11 +575,15 @@ export function useProofreadingPipeline({
         triage.skippedCount > 0 || cacheHits > 0
           ? ` (التصفية الذكية وفّرت ${triage.skippedCount} فقرة · الذاكرة المؤقتة: ${cacheHits})`
           : '';
+      const skippedNote =
+        serverSkippedCount > 0
+          ? ` · تنبيه: تخطّى الخادم ${serverSkippedCount} فقرة غير صالحة أو أطول من 5000 حرف`
+          : '';
       showToast(
         'success',
         accumulatedGrammarWarnings.length > 0
-          ? `اكتمل فحص الصرف والنحو: رُصد ${accumulatedGrammarWarnings.length} تنبيه (${confirmedCount} خطأ مؤكد · ${possibleCount} تنبيه محتمل)${efficiencyNote}.`
-          : `اكتمل فحص الصرف والنحو: لم تُرصد أخطاء صرفية أو نحوية${efficiencyNote}.`
+          ? `اكتمل فحص الصرف والنحو: رُصد ${accumulatedGrammarWarnings.length} تنبيه (${confirmedCount} خطأ مؤكد · ${possibleCount} تنبيه محتمل)${efficiencyNote}${skippedNote}.`
+          : `اكتمل فحص الصرف والنحو: لم تُرصد أخطاء صرفية أو نحوية${efficiencyNote}${skippedNote}.`
       );
     } catch (err) {
       const isUserAbort =
@@ -496,10 +606,10 @@ export function useProofreadingPipeline({
           `تم إيقاف فحص الصرف والنحو؛ أُبقي على ${accumulatedGrammarWarnings.length} تنبيه مرصود حتى الآن.`
         );
       } else {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'حدث خطأ أثناء فحص الصرف والنحو الذكي.';
+        const msg = formatAppError(
+          err,
+          'حدث خطأ أثناء فحص الصرف والنحو الذكي.'
+        );
         setGrammarAuditProgress({
           running: false,
           stage: 'error',
@@ -773,98 +883,133 @@ export function useProofreadingPipeline({
       }));
 
     let processedCount = triage.skippedCount + cacheHits;
-    const chunkDelayMs = enginePrefs.preferredProvider === 'ollama_gec' ? 60 : 550;
+    let completedChunks = 0;
+    let serverSkippedCount = 0;
+    let nextApplyChunkIdx = 0;
+    const completedChunkMaps = new Array<
+      Map<string, CachedProofreadItem> | undefined
+    >(chunks.length);
+    const isLocalOllama =
+      enginePrefs.strictPrivacyMode || enginePrefs.preferredProvider === 'ollama_gec';
+    const concurrency = isLocalOllama ? 1 : AI_CLOUD_CONCURRENCY;
+    const staggerMs = isLocalOllama ? 0 : 180;
 
     const abortController = new AbortController();
     proofreadAbortRef.current = abortController;
 
+    setProgress({
+      running: true,
+      stage: 'ai',
+      currentChunk: 1,
+      totalChunks: chunks.length,
+      processedParagraphs: processedCount,
+      totalParagraphs,
+    });
+
     try {
-      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-        if (abortController.signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-        if (cIdx > 0) {
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, chunkDelayMs);
-            const onAbort = () => {
-              clearTimeout(timer);
-              reject(new DOMException('Aborted', 'AbortError'));
-            };
-            abortController.signal.addEventListener('abort', onAbort, {
-              once: true,
-            });
+      await runChunksWithBoundedConcurrency(
+        chunks.length,
+        concurrency,
+        abortController.signal,
+        staggerMs,
+        async (cIdx, attemptSignal) => {
+          const chunk = chunks[cIdx];
+          const res = await fetchProofreadWithPacing(
+            {
+              mode: 'proofread',
+              paragraphs: chunk.map((p) => ({
+                id: p.id,
+                text: p.editedText,
+                styleName: p.styleName,
+                sourcePart: p.sourcePart,
+              })),
+              enabledCategories,
+              customRules: customRulesForAi,
+              glossaryTerms: bookGlossary,
+              includeStyleImprovement: includeStyle,
+              reasoningDepth: enginePrefs.reasoningDepth,
+              preferredProvider: enginePrefs.preferredProvider,
+              enableProviderFallback: enginePrefs.strictPrivacyMode
+                ? false
+                : enginePrefs.enableProviderFallback,
+              strictPrivacyMode: enginePrefs.strictPrivacyMode,
+            },
+            attemptSignal
+          );
+
+          const rawBody = await res.text();
+          let data: {
+            error?: string;
+            skippedParagraphs?: Array<{ index: number; id?: string; reason: string }>;
+            results?: CachedProofreadItem[];
+          } = {};
+          try {
+            data = rawBody ? JSON.parse(rawBody) : {};
+          } catch {
+            throw new Error(
+              `استغرق الخادم وقتاً أطول من المعتاد أو أرجع استجابة غير مكتملة (رمز الحالة ${res.status}). حاول مجدداً أو بدّل المزوّد من «إعدادات المحرّك».`
+            );
+          }
+
+          if (!res.ok) {
+            throw new Error(data.error || 'تعذّر الاتصال بخدمة التدقيق الذكي.');
+          }
+
+          if (Array.isArray(data.skippedParagraphs) && data.skippedParagraphs.length > 0) {
+            serverSkippedCount += data.skippedParagraphs.length;
+          }
+
+          const results = data.results ?? [];
+          return new Map(results.map((r) => [r.paragraphId, r]));
+        },
+        (cIdx, byId) => {
+          completedChunkMaps[cIdx] = byId;
+          completedChunks += 1;
+          processedCount += chunks[cIdx].length;
+
+          let flushed = false;
+          while (
+            nextApplyChunkIdx < chunks.length &&
+            completedChunkMaps[nextApplyChunkIdx] !== undefined
+          ) {
+            const orderedMap = completedChunkMaps[nextApplyChunkIdx]!;
+            const orderedChunk = chunks[nextApplyChunkIdx];
+            for (const para of orderedChunk) {
+              const item = orderedMap.get(para.id) ?? {
+                paragraphId: para.id,
+                correctedText: para.editedText,
+                edits: [],
+              };
+              setCachedAiResult(cacheKeyForPara(para), item);
+              applyProofreadItem(item);
+            }
+            nextApplyChunkIdx += 1;
+            flushed = true;
+          }
+
+          if (flushed) {
+            setDocument((prev) =>
+              prev ? { ...prev, paragraphs: [...workingParagraphs] } : prev
+            );
+            setEdits([...combinedEdits]);
+            setSourcesTable(
+              extractSourcesTable(
+                workingParagraphs,
+                enginePrefs.lateSourceWarningCentury
+              )
+            );
+          }
+
+          setProgress({
+            running: true,
+            stage: 'ai',
+            currentChunk: Math.min(chunks.length, completedChunks + 1),
+            totalChunks: chunks.length,
+            processedParagraphs: processedCount,
+            totalParagraphs,
           });
         }
-
-        const chunk = chunks[cIdx];
-        setProgress({
-          running: true,
-          stage: 'ai',
-          currentChunk: cIdx + 1,
-          totalChunks: chunks.length,
-          processedParagraphs: processedCount,
-          totalParagraphs,
-        });
-
-        const res = await fetchProofreadWithPacing(
-          {
-            mode: 'proofread',
-            paragraphs: chunk.map((p) => ({
-              id: p.id,
-              text: p.editedText,
-              styleName: p.styleName,
-              sourcePart: p.sourcePart,
-            })),
-            enabledCategories,
-            customRules: customRulesForAi,
-            glossaryTerms: bookGlossary,
-            includeStyleImprovement: includeStyle,
-            reasoningDepth: enginePrefs.reasoningDepth,
-            preferredProvider: enginePrefs.preferredProvider,
-            enableProviderFallback: enginePrefs.enableProviderFallback,
-          },
-          abortController.signal
-        );
-
-        const rawBody = await res.text();
-        let data: { error?: string; results?: CachedProofreadItem[] } = {};
-        try {
-          data = rawBody ? JSON.parse(rawBody) : {};
-        } catch {
-          throw new Error(
-            `استغرق الخادم وقتاً أطول من المعتاد أو أرجع استجابة غير مكتملة (رمز الحالة ${res.status}). حاول مجدداً أو بدّل المزوّد من «إعدادات المحرّك».`
-          );
-        }
-
-        if (!res.ok) {
-          throw new Error(data.error || 'تعذّر الاتصال بخدمة التدقيق الذكي.');
-        }
-
-        const results = data.results ?? [];
-        const byId = new Map(results.map((r) => [r.paragraphId, r]));
-
-        for (const para of chunk) {
-          const item = byId.get(para.id) ?? {
-            paragraphId: para.id,
-            correctedText: para.editedText,
-            edits: [],
-          };
-          setCachedAiResult(cacheKeyForPara(para), item);
-          applyProofreadItem(item);
-        }
-
-        processedCount += chunk.length;
-        setDocument((prev) =>
-          prev ? { ...prev, paragraphs: [...workingParagraphs] } : prev
-        );
-        setEdits([...combinedEdits]);
-        setSourcesTable(
-          extractSourcesTable(
-            workingParagraphs,
-            enginePrefs.lateSourceWarningCentury
-          )
-        );
-      }
+      );
 
       setProgress({
         running: false,
@@ -878,9 +1023,13 @@ export function useProofreadingPipeline({
         triage.skippedCount > 0 || cacheHits > 0
           ? ` (التصفية الذكية وفّرت ${triage.skippedCount} فقرة · الذاكرة المؤقتة: ${cacheHits})`
           : '';
+      const skippedNote =
+        serverSkippedCount > 0
+          ? ` · تنبيه: تخطّى الخادم ${serverSkippedCount} فقرة غير صالحة أو أطول من 5000 حرف`
+          : '';
       showToast(
         'success',
-        `اكتمل التدقيق التحريري العام بنجاح: تم رصد ${combinedEdits.length} ملاحظة${efficiencyNote}.`
+        `اكتمل التدقيق التحريري العام بنجاح: تم رصد ${combinedEdits.length} ملاحظة${efficiencyNote}${skippedNote}.`
       );
     } catch (err) {
       const isUserAbort =
@@ -903,10 +1052,7 @@ export function useProofreadingPipeline({
           `تم إيقاف التدقيق الذكي؛ تم الاحتفاظ بنتائج القواعد المحلية و${processedCount} فقرة مُعالَجة.`
         );
       } else {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'حدث خطأ أثناء التدقيق الذكي.';
+        const msg = formatAppError(err, 'حدث خطأ أثناء التدقيق الذكي.');
         setProgress({
           running: false,
           stage: 'error',
@@ -996,7 +1142,10 @@ export function useProofreadingPipeline({
             glossaryTerms: bookGlossary,
             reasoningDepth: enginePrefs.reasoningDepth,
             preferredProvider: enginePrefs.preferredProvider,
-            enableProviderFallback: enginePrefs.enableProviderFallback,
+            enableProviderFallback: enginePrefs.strictPrivacyMode
+              ? false
+              : enginePrefs.enableProviderFallback,
+            strictPrivacyMode: enginePrefs.strictPrivacyMode,
           });
           const rawBody = await res.text();
           let data: {
@@ -1076,8 +1225,7 @@ export function useProofreadingPipeline({
           ),
           ...offlineWarnings,
         ]);
-        const msg =
-          err instanceof Error ? err.message : 'تعذّر الفحص الذكي لهذه الفقرة.';
+        const msg = formatAppError(err, 'تعذّر الفحص الذكي لهذه الفقرة.');
         showToast('error', msg);
       } finally {
         setAuditingGrammarParagraphId(null);
@@ -1155,7 +1303,10 @@ export function useProofreadingPipeline({
           glossaryTerms: bookGlossary,
           reasoningDepth: enginePrefs.reasoningDepth,
           preferredProvider: enginePrefs.preferredProvider,
-          enableProviderFallback: enginePrefs.enableProviderFallback,
+          enableProviderFallback: enginePrefs.strictPrivacyMode
+            ? false
+            : enginePrefs.enableProviderFallback,
+          strictPrivacyMode: enginePrefs.strictPrivacyMode,
         });
 
         const rawBody = await res.text();
@@ -1196,8 +1347,7 @@ export function useProofreadingPipeline({
           },
         }));
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'تعذّر تحليل الفقرة حالياً.';
+        const msg = formatAppError(err, 'تعذّر تحليل الفقرة حالياً.');
         setParagraphImprovements((prev) => ({
           ...prev,
           [paragraphId]: {
@@ -1214,6 +1364,7 @@ export function useProofreadingPipeline({
       enginePrefs.reasoningDepth,
       enginePrefs.preferredProvider,
       enginePrefs.enableProviderFallback,
+      enginePrefs.strictPrivacyMode,
       fetchProofreadWithPacing,
     ]
   );

@@ -6,6 +6,7 @@ import {
   testServerAiConnection,
 } from '@/lib/ai-provider';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { checkOptionalApiAuth } from '@/lib/api-auth';
 import { PreferredAiProvider } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,9 @@ const VALID_PROVIDERS = new Set<PreferredAiProvider>([
 ]);
 
 export async function GET(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   const providerParam = req.nextUrl.searchParams.get('provider');
   if (
     providerParam !== null &&
@@ -61,6 +65,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   const rate = checkRateLimit(req, {
     scope: 'api_ai_config_ip',
     maxRequests: 20,

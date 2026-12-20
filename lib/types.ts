@@ -153,6 +153,8 @@ export interface EnginePreferences {
   reasoningDepth: ReasoningDepth;
   preferredProvider: PreferredAiProvider;
   enableProviderFallback: boolean;
+  /** Strict offline/local-only privacy guard: blocks any cloud AI transmission (Gemini) and forces fallback off */
+  strictPrivacyMode: boolean;
   lateSourceWarningCentury: LateSourceCenturyThreshold;
 }
 
@@ -280,6 +282,12 @@ export interface EditorialEdit {
   grammarDiscipline?: GrammarDiscipline;
   /** Marks removal of extra consecutive empty paragraphs (<w:p> Enters) preceding this paragraph */
   isEmptyEnterCleanup?: boolean;
+  /** Optional exact UTF-16 character span inside the paragraph text for targeted single-occurrence edits */
+  startOffset?: number;
+  endOffset?: number;
+  /** Optional surrounding context snippets used to disambiguate repeated phrases safely */
+  contextBefore?: string;
+  contextAfter?: string;
 }
 
 export interface EditHistoryEntry {

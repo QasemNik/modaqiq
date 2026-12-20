@@ -13,6 +13,7 @@ export const DEFAULT_ENGINE_PREFERENCES: EnginePreferences = {
   reasoningDepth: 'fast',
   preferredProvider: 'auto',
   enableProviderFallback: false,
+  strictPrivacyMode: false,
   lateSourceWarningCentury: 14,
 };
 
@@ -86,6 +87,10 @@ export function loadEnginePreferences(): EnginePreferences {
         typeof parsed.enableProviderFallback === 'boolean'
           ? parsed.enableProviderFallback
           : DEFAULT_ENGINE_PREFERENCES.enableProviderFallback,
+      strictPrivacyMode:
+        typeof parsed.strictPrivacyMode === 'boolean'
+          ? parsed.strictPrivacyMode
+          : DEFAULT_ENGINE_PREFERENCES.strictPrivacyMode,
       lateSourceWarningCentury:
         typeof parsed.lateSourceWarningCentury === 'number' &&
         VALID_CENTURY_THRESHOLDS.has(

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "test": "tsx --test tests/*.test.ts",
     "clean": "next clean",
     "portable:build": "node scripts/build-portable.mjs",
     "portable:win": "node scripts/build-portable.mjs --target=win-x64"

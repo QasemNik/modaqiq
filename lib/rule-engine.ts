@@ -1547,7 +1547,7 @@ function applyCompiledRulesToText(
   text: string,
   compiledRules: CompiledRule[],
   sourcePart: DocSourcePart,
-  lateSourceWarningCentury = 11
+  lateSourceWarningCentury = 14
 ): RuleMatchResult {
   let current = text;
   const edits: Omit<EditorialEdit, 'id' | 'paragraphId' | 'status'>[] = [];
@@ -1622,7 +1622,7 @@ export function applyRulesToText(
   text: string,
   rules: EditorialRule[],
   sourcePart: DocSourcePart = 'document',
-  lateSourceWarningCentury = 11
+  lateSourceWarningCentury = 14
 ): RuleMatchResult {
   const compiled = compileEditorialRules(rules);
   return applyCompiledRulesToText(
@@ -1640,7 +1640,7 @@ export function applyRulesToText(
 export function runDeterministicRulesOnParagraphs(
   paragraphs: DocParagraph[],
   rules: EditorialRule[],
-  lateSourceWarningCentury = 11
+  lateSourceWarningCentury = 14
 ): {
   updatedParagraphs: DocParagraph[];
   edits: EditorialEdit[];
@@ -1704,18 +1704,187 @@ export function hasCorruptedEmbeddedIlla(text: string): boolean {
   return EMBEDDED_ILLA_CORRUPTION_RE.test(text);
 }
 
+export interface ReplacementTarget {
+  startOffset?: number;
+  endOffset?: number;
+  contextBefore?: string;
+  contextAfter?: string;
+}
+
+export interface EditorialPatch extends ReplacementTarget {
+  paragraphId: string;
+  original: string;
+  suggested: string;
+  documentVersion?: number;
+}
+
+function hasTargetMetadata(target?: ReplacementTarget): boolean {
+  if (!target) return false;
+  return (
+    target.startOffset !== undefined ||
+    target.endOffset !== undefined ||
+    (typeof target.contextBefore === 'string' && target.contextBefore.length > 0) ||
+    (typeof target.contextAfter === 'string' && target.contextAfter.length > 0)
+  );
+}
+
+function matchesArabicBoundaryAt(
+  text: string,
+  index: number,
+  original: string,
+  startsWithArabic: boolean,
+  endsWithArabic: boolean
+): boolean {
+  if (startsWithArabic && index > 0 && ARABIC_WORD_CHAR_RE.test(text[index - 1])) {
+    return false;
+  }
+  const endIndex = index + original.length;
+  if (
+    endsWithArabic &&
+    endIndex < text.length &&
+    ARABIC_WORD_CHAR_RE.test(text[endIndex])
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Safely applies a targeted single-occurrence patch with offset/context verification.
+ * Returns `applied: false` without mutating text if offsets or context are stale or ambiguous.
+ */
+export function applyEditorialPatchSafely(
+  text: string,
+  patch: EditorialPatch
+): { applied: boolean; text: string; reason?: string } {
+  if (!patch.original || patch.original === patch.suggested) {
+    return { applied: false, text, reason: 'noop_patch' };
+  }
+
+  const startsWithArabic = ARABIC_WORD_CHAR_RE.test(patch.original[0]);
+  const endsWithArabic = ARABIC_WORD_CHAR_RE.test(
+    patch.original[patch.original.length - 1]
+  );
+
+  // 1) Strict offset validation when both bounds are provided
+  if (patch.startOffset !== undefined || patch.endOffset !== undefined) {
+    const start = patch.startOffset;
+    const end = patch.endOffset;
+    if (
+      typeof start !== 'number' ||
+      typeof end !== 'number' ||
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end < start ||
+      end > text.length
+    ) {
+      return { applied: false, text, reason: 'invalid_offsets' };
+    }
+    if (text.slice(start, end) !== patch.original) {
+      return { applied: false, text, reason: 'offset_text_mismatch' };
+    }
+    if (
+      patch.contextBefore &&
+      !text.slice(0, start).endsWith(patch.contextBefore)
+    ) {
+      return { applied: false, text, reason: 'context_before_mismatch' };
+    }
+    if (
+      patch.contextAfter &&
+      !text.slice(end).startsWith(patch.contextAfter)
+    ) {
+      return { applied: false, text, reason: 'context_after_mismatch' };
+    }
+
+    const candidate = text.slice(0, start) + patch.suggested + text.slice(end);
+    if (!hasCorruptedEmbeddedIlla(text) && hasCorruptedEmbeddedIlla(candidate)) {
+      return { applied: false, text, reason: 'embedded_illa_guard' };
+    }
+    return { applied: true, text: candidate };
+  }
+
+  // 2) Context-disambiguated single-occurrence lookup when contextBefore/After are supplied
+  if (patch.contextBefore || patch.contextAfter) {
+    const matches: number[] = [];
+    let searchFrom = 0;
+    while (searchFrom <= text.length - patch.original.length) {
+      const idx = text.indexOf(patch.original, searchFrom);
+      if (idx === -1) break;
+      const beforeOk =
+        !patch.contextBefore ||
+        text.slice(0, idx).endsWith(patch.contextBefore);
+      const afterOk =
+        !patch.contextAfter ||
+        text.slice(idx + patch.original.length).startsWith(patch.contextAfter);
+      const boundaryOk = matchesArabicBoundaryAt(
+        text,
+        idx,
+        patch.original,
+        startsWithArabic,
+        endsWithArabic
+      );
+      if (beforeOk && afterOk && boundaryOk) {
+        matches.push(idx);
+      }
+      searchFrom = idx + 1;
+    }
+
+    if (matches.length === 0) {
+      return { applied: false, text, reason: 'context_not_found' };
+    }
+    if (matches.length > 1) {
+      return { applied: false, text, reason: 'ambiguous_context' };
+    }
+
+    const matchIdx = matches[0];
+    const candidate =
+      text.slice(0, matchIdx) +
+      patch.suggested +
+      text.slice(matchIdx + patch.original.length);
+    if (!hasCorruptedEmbeddedIlla(text) && hasCorruptedEmbeddedIlla(candidate)) {
+      return { applied: false, text, reason: 'embedded_illa_guard' };
+    }
+    return { applied: true, text: candidate };
+  }
+
+  const next = replaceRespectingArabicWordBoundaries(
+    text,
+    patch.original,
+    patch.suggested
+  );
+  if (next === text) {
+    return { applied: false, text, reason: 'no_boundary_match' };
+  }
+  return { applied: true, text: next };
+}
+
 /**
  * Replaces `original` with `suggested` while respecting Arabic Unicode word boundaries
  * whenever `original` starts or ends with an Arabic letter, preventing short particles
  * like «لا» or «الا» from mutating the inside of words like «الأسئلة» or «بالاستضافة».
+ *
+ * When `target` provides `startOffset`/`endOffset` or `contextBefore`/`contextAfter`,
+ * ONLY that verified single occurrence is replaced (never mutating other duplicates).
  */
 export function replaceRespectingArabicWordBoundaries(
   text: string,
   original: string,
-  suggested: string
+  suggested: string,
+  target?: ReplacementTarget
 ): string {
   if (!original || original === suggested || !text.includes(original)) {
     return text;
+  }
+
+  if (hasTargetMetadata(target)) {
+    const patchResult = applyEditorialPatchSafely(text, {
+      paragraphId: '',
+      original,
+      suggested,
+      ...target,
+    });
+    return patchResult.applied ? patchResult.text : text;
   }
 
   const startsWithArabic = ARABIC_WORD_CHAR_RE.test(original[0]);
@@ -1882,8 +2051,31 @@ export function recomputeParagraphTextFromEdits(
       continue;
     }
 
+    const editTarget: ReplacementTarget | undefined =
+      edit.startOffset !== undefined ||
+      edit.endOffset !== undefined ||
+      edit.contextBefore ||
+      edit.contextAfter
+        ? {
+            startOffset: edit.startOffset,
+            endOffset: edit.endOffset,
+            contextBefore: edit.contextBefore,
+            contextAfter: edit.contextAfter,
+          }
+        : undefined;
+
     if (edit.id.startsWith('tanzil-') || edit.id.startsWith('manual-')) {
-      if (result.includes(edit.original)) {
+      if (editTarget) {
+        const patchResult = applyEditorialPatchSafely(result, {
+          paragraphId: edit.paragraphId,
+          original: edit.original,
+          suggested: edit.suggested,
+          ...editTarget,
+        });
+        if (patchResult.applied) {
+          result = patchResult.text;
+        }
+      } else if (result.includes(edit.original)) {
         result = result.replace(edit.original, () => edit.suggested);
       } else if (edit.id.startsWith('manual-') && edit.original.length >= rawText.length * 0.6) {
         // Full-paragraph manual rewrite fallback
@@ -1895,7 +2087,8 @@ export function recomputeParagraphTextFromEdits(
     result = replaceRespectingArabicWordBoundaries(
       result,
       edit.original,
-      edit.suggested
+      edit.suggested,
+      editTarget
     );
   }
 
@@ -2050,8 +2243,17 @@ export function extractSourcesTable(
         defaultOrigin = 'برنامج نور — الطبعة الحديثة (دار إحياء التراث العربي)';
       } else if (rawTitle.includes('الكافي') || rawTitle.includes('وسائل الشيعة')) {
         defaultOrigin = 'برنامج جامع الأحاديث (نور) / مكتبة مدرسة الفقاهة';
-      } else if (rawTitle.includes('نهج البلاغة')) {
-        defaultOrigin = 'مكتبة مدرسة الفقاهة (ar.lib.eshia.ir)';
+      } else if (
+        rawTitle.includes('نهج البلاغة') ||
+        rawTitle.includes('الأمالي') ||
+        rawTitle.includes('الخصال') ||
+        rawTitle.includes('عيون أخبار الرضا') ||
+        rawTitle.includes('التوحيد') ||
+        rawTitle.includes('من لا يحضره الفقيه') ||
+        rawTitle.includes('التهذيب') ||
+        rawTitle.includes('الاستبصار')
+      ) {
+        defaultOrigin = 'مكتبة مدرسة الفقاهة (ar.lib.eshia.ir) / برنامج نور';
       }
 
       map.set(rawTitle, {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyParagraphsQuranSpans } from '@/lib/tanzil-quran';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { checkOptionalApiAuth } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -15,6 +16,9 @@ const MAX_TOTAL_CHARS = 600_000;
 const MAX_SINGLE_PARAGRAPH_CHARS = 20_000;
 
 export async function POST(req: NextRequest) {
+  const authError = checkOptionalApiAuth(req);
+  if (authError) return authError;
+
   const rate = checkRateLimit(req, {
     scope: 'api_quran_verify',
     maxRequests: 600,

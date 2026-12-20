@@ -8,6 +8,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   Feather,
   Plus,
   Quote,
@@ -869,6 +870,28 @@ export default function HadithSearchView({
                             <span>تشكيل الحديث</span>
                           </button>
                         )}
+
+                        {(() => {
+                          const rawSnippet = (debouncedQuery || record.text)
+                            .replace(/[«»﴿﴾]/g, '')
+                            .replace(/\s+/g, ' ')
+                            .trim()
+                            .slice(0, 80);
+                          if (!rawSnippet) return null;
+                          const eshiaUrl = `https://ar.lib.eshia.ir/search?q=${encodeURIComponent(rawSnippet)}`;
+                          return (
+                            <a
+                              href={eshiaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-[#3B4A44] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors"
+                              title="فتح البحث في مكتبة مدرسة الفقاهة (ar.lib.eshia.ir)"
+                            >
+                              <ExternalLink className="h-3 w-3 text-[#0F5C4D]" />
+                              <span>بحث في الفقاهة</span>
+                            </a>
+                          );
+                        })()}
                       </div>
                     </div>
                   </article>
