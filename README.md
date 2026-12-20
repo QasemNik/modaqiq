@@ -94,6 +94,7 @@ MODAQIQ_API_TOKEN=""
 - لا توجد أي حقول لمفاتيح API في واجهة المتصفح؛ جميع الاتصالات الخارجية تمر عبر مسارات الخادم (`/api/*`).
 - حماية مدمجة ضد ملفات `.docx` المتضخمة (`25 MB` كحد أقصى و `15M` حرف للـ XML المفكوك)، والتحقق من البصمة الثنائية (Magic Bytes) لملفات OCR (`<= 15 MB`)، وحماية ضد تعابير RegExp الخطرة (ReDoS)، وحظر عناوين Metadata السحابية في روابط الخوادم المخصّصة مع السماح بـ `localhost`/`127.0.0.1`.
 - ترويسات أمنية (`Cache-Control: no-store`، `X-Content-Type-Options: nosniff`، `Referrer-Policy`، `Permissions-Policy`، و `Content-Security-Policy` متوافقة مع العرض داخل الإطارات).
+- **تخزين محلي بالكامل بدون قاعدة بيانات سحابية**: لا يتطلب التطبيق Firebase أو أي قاعدة بيانات خارجية؛ تُحفظ القواعد، الجلسات، المستندات الأخيرة، ومكتبة الأحاديث داخل المتصفح (`localStorage` و `IndexedDB`).
 
 </div>
 
@@ -190,3 +191,4 @@ When `MODAQIQ_API_TOKEN` is set, all `/api/*` endpoints except `/api/health` req
 - **Server-Only Secrets & Optional Auth**: Zero browser inputs for API keys; optional constant-time `MODAQIQ_API_TOKEN` guard on `/api/*` (except `/api/health`); `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` on API responses.
 - **Upload & Parser Protections**: 25 MB `.docx` limit, 15M-character XML expansion cap, 15 MB OCR limit with binary magic-byte verification, ReDoS pattern validation, and JSON import sanitization (`<= 2 MB`).
 - **Headers & Endpoint Safety**: Iframe-compatible `Content-Security-Policy` (supporting `blob:` workers and local Ollama), `Referrer-Policy`, `Permissions-Policy`, and cloud metadata host blocking while preserving `localhost`/`127.0.0.1`.
+- **Local-Only Persistence (No Cloud DB)**: No Firebase or external database is required; custom rules, sessions, recent documents, and Hadith libraries live exclusively in browser storage (`localStorage` and `IndexedDB`).

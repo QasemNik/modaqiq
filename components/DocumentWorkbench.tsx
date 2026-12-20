@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   BookOpenCheck,
@@ -31,7 +31,6 @@ import {
   ExportMode,
   ParagraphImprovementState,
   ProofreadProgress,
-  WordPreviewMode,
 } from '@/lib/types';
 import { SmartFindMatch } from '@/lib/book-tools';
 import { WorkspaceDocumentSummary } from '@/lib/session-storage';
@@ -41,8 +40,13 @@ import ComplianceChecklistPanel from './workbench/ComplianceChecklistPanel';
 import ParagraphNavigatorSidebar from './workbench/ParagraphNavigatorSidebar';
 import WordPageSimulator from './workbench/WordPageSimulator';
 import EditsInspectorPanel from './workbench/EditsInspectorPanel';
-import BookToolsModal, { BookToolsTab } from './workbench/BookToolsModal';
+import BookToolsModal from './workbench/BookToolsModal';
 import RecentDocumentsDrawer from './workbench/RecentDocumentsDrawer';
+import {
+  MobilePane,
+  useWorkbench,
+  WorkbenchProvider,
+} from './workbench/WorkbenchContext';
 
 interface DocumentWorkbenchProps {
   document: EditorialDocument | null;
@@ -131,9 +135,15 @@ const INSPECTOR_CATEGORIES: EditCategory[] = [
   'custom',
 ];
 
-type MobilePane = 'word' | 'paragraphs' | 'edits';
+export default function DocumentWorkbench(props: DocumentWorkbenchProps) {
+  return (
+    <WorkbenchProvider>
+      <DocumentWorkbenchInner {...props} />
+    </WorkbenchProvider>
+  );
+}
 
-export default function DocumentWorkbench({
+function DocumentWorkbenchInner({
   document,
   edits,
   progress,
@@ -194,27 +204,20 @@ export default function DocumentWorkbench({
   onDeleteRecentDocument,
   onApplySmartReplace,
 }: DocumentWorkbenchProps) {
-  const [selectedParagraphId, setSelectedParagraphId] = useState<string | null>(null);
-  const [filterCategory, setFilterCategory] = useState<EditCategory | 'all'>('all');
-  const [filterStatus, setFilterStatus] = useState<EditStatus | 'all'>('all');
-  const [filterRuleName, setFilterRuleName] = useState<string | 'all'>('all');
-  const [activeEditId, setActiveEditId] = useState<string | null>(null);
-  const [wordPreviewMode, setWordPreviewMode] =
-    useState<WordPreviewMode>('track_changes');
-
-  // Book tools & multi-document history modals
-  const [bookToolsModal, setBookToolsModal] = useState<{
-    open: boolean;
-    tab: BookToolsTab;
-  }>({ open: false, tab: 'find_replace' });
-  const [isRecentDrawerOpen, setIsRecentDrawerOpen] = useState(false);
-
-  // Collapsible desktop sidebars
-  const [isNavigatorOpen, setIsNavigatorOpen] = useState(true);
-  const [isInspectorOpen, setIsInspectorOpen] = useState(true);
-
-  // Mobile-first pane switcher
-  const [mobilePane, setMobilePane] = useState<MobilePane>('word');
+  const { state: wb, dispatch: dispatchWb } = useWorkbench();
+  const {
+    selectedParagraphId,
+    filterCategory,
+    filterStatus,
+    filterRuleName,
+    activeEditId,
+    wordPreviewMode,
+    bookToolsModal,
+    isRecentDrawerOpen,
+    isNavigatorOpen,
+    isInspectorOpen,
+    mobilePane,
+  } = wb;
 
   const filteredEdits = useMemo(() => {
     return edits.filter((e) => {
@@ -235,10 +238,9 @@ export default function DocumentWorkbench({
 
   const handleSelectActiveEdit = useCallback(
     (editId: string, paragraphId: string) => {
-      setActiveEditId(editId);
-      setSelectedParagraphId(paragraphId);
+      dispatchWb({ type: 'SELECT_ACTIVE_EDIT', editId, paragraphId });
     },
-    []
+    [dispatchWb]
   );
 
   // Microsoft Word-style Ctrl+H / Cmd+H shortcut to open Smart Find & Replace immediately
@@ -247,12 +249,12 @@ export default function DocumentWorkbench({
     const onShortcut = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();
-        setBookToolsModal({ open: true, tab: 'find_replace' });
+        dispatchWb({ type: 'OPEN_BOOK_TOOLS', tab: 'find_replace' });
       }
     };
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
-  }, [document]);
+  }, [document, dispatchWb]);
 
   // Rapid editorial keyboard workflow: J/K (navigate), A (accept), R (reject), G (add to glossary), U (pending), Esc (clear)
   useEffect(() => {
@@ -287,8 +289,11 @@ export default function DocumentWorkbench({
         e.preventDefault();
         const next = filteredEdits[(safeIdx + 1) % filteredEdits.length];
         if (next) {
-          setActiveEditId(next.id);
-          setSelectedParagraphId(next.paragraphId);
+          dispatchWb({
+            type: 'SELECT_ACTIVE_EDIT',
+            editId: next.id,
+            paragraphId: next.paragraphId,
+          });
         }
         return;
       }
@@ -298,8 +303,11 @@ export default function DocumentWorkbench({
         const prev =
           filteredEdits[(safeIdx - 1 + filteredEdits.length) % filteredEdits.length];
         if (prev) {
-          setActiveEditId(prev.id);
-          setSelectedParagraphId(prev.paragraphId);
+          dispatchWb({
+            type: 'SELECT_ACTIVE_EDIT',
+            editId: prev.id,
+            paragraphId: prev.paragraphId,
+          });
         }
         return;
       }
@@ -318,8 +326,11 @@ export default function DocumentWorkbench({
         onUpdateEditStatus(activeEdit.id, 'accepted');
         const nextAfter = filteredEdits[safeIdx + 1];
         if (nextAfter) {
-          setActiveEditId(nextAfter.id);
-          setSelectedParagraphId(nextAfter.paragraphId);
+          dispatchWb({
+            type: 'SELECT_ACTIVE_EDIT',
+            editId: nextAfter.id,
+            paragraphId: nextAfter.paragraphId,
+          });
         }
         return;
       }
@@ -330,8 +341,11 @@ export default function DocumentWorkbench({
         onUpdateEditStatus(activeEdit.id, 'rejected');
         const nextAfter = filteredEdits[safeIdx + 1];
         if (nextAfter) {
-          setActiveEditId(nextAfter.id);
-          setSelectedParagraphId(nextAfter.paragraphId);
+          dispatchWb({
+            type: 'SELECT_ACTIVE_EDIT',
+            editId: nextAfter.id,
+            paragraphId: nextAfter.paragraphId,
+          });
         }
         return;
       }
@@ -358,11 +372,7 @@ export default function DocumentWorkbench({
       }
 
       if (e.key === 'Escape') {
-        if (filterRuleName !== 'all') {
-          setFilterRuleName('all');
-        } else if (selectedParagraphId) {
-          setSelectedParagraphId(null);
-        }
+        dispatchWb({ type: 'CLEAR_ON_ESCAPE' });
       }
     };
 
@@ -372,12 +382,11 @@ export default function DocumentWorkbench({
     document,
     filteredEdits,
     effectiveActiveEditId,
-    filterRuleName,
-    selectedParagraphId,
     bookToolsModal.open,
     isRecentDrawerOpen,
     onUpdateEditStatus,
     onAddTermToGlossaryFromEdit,
+    dispatchWb,
   ]);
 
   const stats = useMemo(() => {
@@ -415,29 +424,39 @@ export default function DocumentWorkbench({
 
   const handleSelectParagraphFromNavigator = useCallback(
     (paragraphId: string | null) => {
-      setSelectedParagraphId(paragraphId);
-      if (paragraphId) {
-        setMobilePane('word');
-      }
+      dispatchWb({
+        type: 'SELECT_PARAGRAPH',
+        paragraphId,
+        switchToWord: Boolean(paragraphId),
+      });
     },
-    []
+    [dispatchWb]
   );
 
-  const handleSelectParagraphFromWord = useCallback((paragraphId: string) => {
-    setSelectedParagraphId((prev) => (prev === paragraphId ? null : paragraphId));
-  }, []);
+  const handleSelectParagraphFromWord = useCallback(
+    (paragraphId: string) => {
+      dispatchWb({ type: 'TOGGLE_PARAGRAPH_SELECTION', paragraphId });
+    },
+    [dispatchWb]
+  );
 
-  const handleSelectParagraphFromInspector = useCallback((paragraphId: string) => {
-    setSelectedParagraphId(paragraphId);
-    setMobilePane('word');
-  }, []);
+  const handleSelectParagraphFromInspector = useCallback(
+    (paragraphId: string) => {
+      dispatchWb({
+        type: 'SELECT_PARAGRAPH',
+        paragraphId,
+        switchToWord: true,
+      });
+    },
+    [dispatchWb]
+  );
 
-  const handleComplianceCategoryFilter = useCallback((cat: EditCategory) => {
-    setFilterCategory(cat);
-    setSelectedParagraphId(null);
-    setIsInspectorOpen(true);
-    setMobilePane('edits');
-  }, []);
+  const handleComplianceCategoryFilter = useCallback(
+    (cat: EditCategory) => {
+      dispatchWb({ type: 'FILTER_BY_COMPLIANCE_CATEGORY', category: cat });
+    },
+    [dispatchWb]
+  );
 
   if (!document) {
     return (
@@ -621,7 +640,7 @@ export default function DocumentWorkbench({
 
             <button
               type="button"
-              onClick={() => setBookToolsModal({ open: true, tab: 'find_replace' })}
+              onClick={() => dispatchWb({ type: 'OPEN_BOOK_TOOLS', tab: 'find_replace' })}
               title="بحث واستبدال ذكي في كامل الكتاب (Ctrl+H) مع تجاهل التشكيل وحماية الآيات ﴿ ﴾ والروايات « » ودعم Regex"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
             >
@@ -631,7 +650,7 @@ export default function DocumentWorkbench({
 
             <button
               type="button"
-              onClick={() => setBookToolsModal({ open: true, tab: 'consistency' })}
+              onClick={() => dispatchWb({ type: 'OPEN_BOOK_TOOLS', tab: 'consistency' })}
               title="فحص اتساق الرسم الإملائي وإحالات الهوامش في كامل الكتاب"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
             >
@@ -642,7 +661,7 @@ export default function DocumentWorkbench({
             {recentDocuments.length > 0 && (
               <button
                 type="button"
-                onClick={() => setIsRecentDrawerOpen(true)}
+                onClick={() => dispatchWb({ type: 'SET_RECENT_DRAWER', open: true })}
                 title="التنقّل بين فصول ومستندات الكتاب المحفوظة محلياً"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#18231F] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
               >
@@ -714,7 +733,7 @@ export default function DocumentWorkbench({
             <div className="hidden lg:inline-flex items-center gap-1 pr-2 mr-1 border-r border-[#E1E5DF]">
               <button
                 type="button"
-                onClick={() => setIsNavigatorOpen((v) => !v)}
+                onClick={() => dispatchWb({ type: 'TOGGLE_NAVIGATOR' })}
                 title={
                   isNavigatorOpen
                     ? 'إخفاء قائمة معاينة الفقرات'
@@ -736,7 +755,7 @@ export default function DocumentWorkbench({
 
               <button
                 type="button"
-                onClick={() => setIsInspectorOpen((v) => !v)}
+                onClick={() => dispatchWb({ type: 'TOGGLE_INSPECTOR' })}
                 title={
                   isInspectorOpen
                     ? 'إخفاء سجل التعديلات'
@@ -954,7 +973,7 @@ export default function DocumentWorkbench({
           <button
             key={tab.id}
             type="button"
-            onClick={() => setMobilePane(tab.id)}
+            onClick={() => dispatchWb({ type: 'SET_MOBILE_PANE', pane: tab.id })}
             className={`flex-1 py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
               mobilePane === tab.id
                 ? 'bg-[#0F5C4D] text-white'
@@ -974,7 +993,7 @@ export default function DocumentWorkbench({
             edits={edits}
             selectedParagraphId={selectedParagraphId}
             previewMode={wordPreviewMode}
-            onChangePreviewMode={setWordPreviewMode}
+            onChangePreviewMode={(mode) => dispatchWb({ type: 'SET_PREVIEW_MODE', mode })}
             paragraphImprovements={paragraphImprovements}
             auditingGrammarParagraphId={auditingGrammarParagraphId}
             onSelectParagraph={handleSelectParagraphFromWord}
@@ -1016,9 +1035,9 @@ export default function DocumentWorkbench({
             canRedo={canRedo}
             redoLabel={redoLabel}
             onRedoLastAction={onRedoLastAction}
-            onChangeFilterCategory={setFilterCategory}
-            onChangeFilterStatus={setFilterStatus}
-            onChangeFilterRuleName={setFilterRuleName}
+            onChangeFilterCategory={(category) => dispatchWb({ type: 'SET_FILTER_CATEGORY', category })}
+            onChangeFilterStatus={(status) => dispatchWb({ type: 'SET_FILTER_STATUS', status })}
+            onChangeFilterRuleName={(ruleName) => dispatchWb({ type: 'SET_FILTER_RULE', ruleName })}
             onSelectActiveEdit={handleSelectActiveEdit}
             onUpdateEditStatus={onUpdateEditStatus}
             onBulkUpdateStatus={onBulkUpdateStatus}
@@ -1039,7 +1058,7 @@ export default function DocumentWorkbench({
             edits={edits}
             selectedParagraphId={selectedParagraphId}
             onSelectParagraph={handleSelectParagraphFromNavigator}
-            onCollapse={() => setIsNavigatorOpen(false)}
+            onCollapse={() => dispatchWb({ type: 'SET_NAVIGATOR_OPEN', open: false })}
           />
         )}
 
@@ -1049,7 +1068,7 @@ export default function DocumentWorkbench({
           edits={edits}
           selectedParagraphId={selectedParagraphId}
           previewMode={wordPreviewMode}
-          onChangePreviewMode={setWordPreviewMode}
+          onChangePreviewMode={(mode) => dispatchWb({ type: 'SET_PREVIEW_MODE', mode })}
           paragraphImprovements={paragraphImprovements}
           auditingGrammarParagraphId={auditingGrammarParagraphId}
           onSelectParagraph={handleSelectParagraphFromWord}
@@ -1082,9 +1101,9 @@ export default function DocumentWorkbench({
             canRedo={canRedo}
             redoLabel={redoLabel}
             onRedoLastAction={onRedoLastAction}
-            onChangeFilterCategory={setFilterCategory}
-            onChangeFilterStatus={setFilterStatus}
-            onChangeFilterRuleName={setFilterRuleName}
+            onChangeFilterCategory={(category) => dispatchWb({ type: 'SET_FILTER_CATEGORY', category })}
+            onChangeFilterStatus={(status) => dispatchWb({ type: 'SET_FILTER_STATUS', status })}
+            onChangeFilterRuleName={(ruleName) => dispatchWb({ type: 'SET_FILTER_RULE', ruleName })}
             onSelectActiveEdit={handleSelectActiveEdit}
             onUpdateEditStatus={onUpdateEditStatus}
             onBulkUpdateStatus={onBulkUpdateStatus}
@@ -1092,7 +1111,7 @@ export default function DocumentWorkbench({
             onAddTermToGlossaryFromEdit={onAddTermToGlossaryFromEdit}
             onSelectParagraph={handleSelectParagraphFromInspector}
             onExportDocx={onExportDocx}
-            onCollapse={() => setIsInspectorOpen(false)}
+            onCollapse={() => dispatchWb({ type: 'SET_INSPECTOR_OPEN', open: false })}
           />
         )}
       </div>
@@ -1104,7 +1123,7 @@ export default function DocumentWorkbench({
           isOpen
           initialTab={bookToolsModal.tab}
           paragraphs={document.paragraphs}
-          onClose={() => setBookToolsModal((prev) => ({ ...prev, open: false }))}
+          onClose={() => dispatchWb({ type: 'CLOSE_BOOK_TOOLS' })}
           onApplySmartReplace={onApplySmartReplace}
           onJumpToParagraph={handleSelectParagraphFromInspector}
         />
@@ -1118,10 +1137,10 @@ export default function DocumentWorkbench({
         loadingDocId={loadingRecentDocId}
         onSelectDocument={(docId) => {
           onOpenRecentDocument(docId);
-          setIsRecentDrawerOpen(false);
+          dispatchWb({ type: 'SET_RECENT_DRAWER', open: false });
         }}
         onDeleteDocument={onDeleteRecentDocument}
-        onClose={() => setIsRecentDrawerOpen(false)}
+        onClose={() => dispatchWb({ type: 'SET_RECENT_DRAWER', open: false })}
       />
     </div>
   );
