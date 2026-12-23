@@ -1,7 +1,16 @@
 'use client';
 
-import React, { createContext, useContext, useMemo, useReducer } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { EditCategory, EditStatus, WordPreviewMode } from '@/lib/types';
+import {
+  loadDocumentBookmarks,
+  loadSavedFilterPresets,
+  MAX_SAVED_FILTER_PRESETS,
+  SavedFilterPreset,
+  saveDocumentBookmarks,
+  saveSavedFilterPresets,
+  toggleBookmarkId,
+} from '@/lib/editor-bookmarks';
 import { BookToolsTab } from './BookToolsModal';
 
 export type MobilePane = 'word' | 'paragraphs' | 'edits';
@@ -13,6 +22,8 @@ export interface WorkbenchState {
   filterRuleName: string | 'all';
   activeEditId: string | null;
   wordPreviewMode: WordPreviewMode;
+  bookmarkedIds: string[];
+  filterPresets: SavedFilterPreset[];
   bookToolsModal: {
     open: boolean;
     tab: BookToolsTab;
@@ -32,6 +43,13 @@ export type WorkbenchAction =
   | { type: 'SET_FILTER_RULE'; ruleName: string | 'all' }
   | { type: 'FILTER_BY_COMPLIANCE_CATEGORY'; category: EditCategory }
   | { type: 'SET_PREVIEW_MODE'; mode: WordPreviewMode }
+  | { type: 'SET_BOOKMARKS'; paragraphIds: string[] }
+  | { type: 'TOGGLE_BOOKMARK'; paragraphId: string }
+  | { type: 'CLEAR_BOOKMARKS' }
+  | { type: 'SET_FILTER_PRESETS'; presets: SavedFilterPreset[] }
+  | { type: 'ADD_FILTER_PRESET'; preset: SavedFilterPreset }
+  | { type: 'DELETE_FILTER_PRESET'; presetId: string }
+  | { type: 'APPLY_FILTER_PRESET'; preset: SavedFilterPreset }
   | { type: 'OPEN_BOOK_TOOLS'; tab: BookToolsTab }
   | { type: 'CLOSE_BOOK_TOOLS' }
   | { type: 'SET_RECENT_DRAWER'; open: boolean }
@@ -50,6 +68,8 @@ export const INITIAL_WORKBENCH_STATE: WorkbenchState = {
   filterRuleName: 'all',
   activeEditId: null,
   wordPreviewMode: 'track_changes',
+  bookmarkedIds: [],
+  filterPresets: [],
   bookToolsModal: { open: false, tab: 'find_replace' },
   isRecentDrawerOpen: false,
   isNavigatorOpen: true,
@@ -59,7 +79,7 @@ export const INITIAL_WORKBENCH_STATE: WorkbenchState = {
 
 /**
  * Pure reducer governing interactive DocumentWorkbench selection, filters,
- * layout panels, preview mode, and modals without external state dependencies.
+ * bookmarks, filter presets, layout panels, preview mode, and modals.
  */
 export function workbenchReducer(
   state: WorkbenchState,
@@ -114,6 +134,49 @@ export function workbenchReducer(
       return {
         ...state,
         wordPreviewMode: action.mode,
+      };
+    case 'SET_BOOKMARKS':
+      return {
+        ...state,
+        bookmarkedIds: action.paragraphIds,
+      };
+    case 'TOGGLE_BOOKMARK':
+      return {
+        ...state,
+        bookmarkedIds: toggleBookmarkId(state.bookmarkedIds, action.paragraphId),
+      };
+    case 'CLEAR_BOOKMARKS':
+      return {
+        ...state,
+        bookmarkedIds: [],
+      };
+    case 'SET_FILTER_PRESETS':
+      return {
+        ...state,
+        filterPresets: action.presets,
+      };
+    case 'ADD_FILTER_PRESET': {
+      const next = [
+        action.preset,
+        ...state.filterPresets.filter((p) => p.id !== action.preset.id),
+      ].slice(0, MAX_SAVED_FILTER_PRESETS);
+      return {
+        ...state,
+        filterPresets: next,
+      };
+    }
+    case 'DELETE_FILTER_PRESET':
+      return {
+        ...state,
+        filterPresets: state.filterPresets.filter((p) => p.id !== action.presetId),
+      };
+    case 'APPLY_FILTER_PRESET':
+      return {
+        ...state,
+        filterCategory: action.preset.category,
+        filterStatus: action.preset.status,
+        filterRuleName: action.preset.ruleName,
+        activeEditId: null,
       };
     case 'OPEN_BOOK_TOOLS':
       return {
@@ -184,8 +247,44 @@ interface WorkbenchContextValue {
 
 const WorkbenchContext = createContext<WorkbenchContextValue | null>(null);
 
-export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
+export function WorkbenchProvider({
+  children,
+  docKey = '',
+}: {
+  children: React.ReactNode;
+  docKey?: string;
+}) {
   const [state, dispatch] = useReducer(workbenchReducer, INITIAL_WORKBENCH_STATE);
+  const hydratedDocKeyRef = useRef<string | null>(null);
+  const presetsHydratedRef = useRef(false);
+
+  // Hydrate document-scoped bookmarks whenever active document changes
+  useEffect(() => {
+    hydratedDocKeyRef.current = null;
+    const loaded = loadDocumentBookmarks(docKey);
+    dispatch({ type: 'SET_BOOKMARKS', paragraphIds: loaded });
+    hydratedDocKeyRef.current = docKey;
+  }, [docKey]);
+
+  // Persist bookmarks only after hydration for the current document key
+  useEffect(() => {
+    if (!docKey || hydratedDocKeyRef.current !== docKey) return;
+    saveDocumentBookmarks(docKey, state.bookmarkedIds);
+  }, [docKey, state.bookmarkedIds]);
+
+  // Hydrate editor filter presets once
+  useEffect(() => {
+    const loaded = loadSavedFilterPresets();
+    dispatch({ type: 'SET_FILTER_PRESETS', presets: loaded });
+    presetsHydratedRef.current = true;
+  }, []);
+
+  // Persist editor filter presets after hydration
+  useEffect(() => {
+    if (!presetsHydratedRef.current) return;
+    saveSavedFilterPresets(state.filterPresets);
+  }, [state.filterPresets]);
+
   const value = useMemo(() => ({ state, dispatch }), [state]);
   return (
     <WorkbenchContext.Provider value={value}>

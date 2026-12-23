@@ -3,7 +3,7 @@
 > Keep this file synchronized with `AGENTS.md`. Any AI coding assistant or contributor modifying this repository MUST read and obey every section below.
 
 ## 1. Project Identity & Language Rules
-- **Repository**: `https://github.com/QasemNik/mudaqiq`
+- **Repository**: `https://github.com/QasemNik/modaqiq`
 - **Product Name**: «مدقّق» (Modaqiq) — Arabic scholarly/Islamic Word (`.docx`) editorial & proofreading studio.
 - **UI Language & Direction**: Strictly Arabic (`lang="ar"`, `dir="rtl"`). Never introduce English copy in the user interface unless naming a technical standard or identifier (e.g., `Lotus Linotype`, `Track Changes`, `.docx`, `JSON`, `RegExp`, `.env`, `Gemini`, `Ollama`).
 - **Official Stylebook Reference**: `/public/docs/editorial-stylebook.pdf` («إرشادات وقواعد العمل» — November 2020, 13 pages).

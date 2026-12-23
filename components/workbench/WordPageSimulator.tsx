@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { diffArabicTokens } from '@/lib/docx-engine';
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   BookMarked,
   Check,
   CheckCircle2,
@@ -30,16 +32,15 @@ import {
   ParagraphImprovementState,
   WordPreviewMode,
 } from '@/lib/types';
+import { useWorkbench } from './WorkbenchContext';
+
+const EMPTY_EDITS: EditorialEdit[] = [];
 
 interface WordPageSimulatorProps {
   document: EditorialDocument;
   edits: EditorialEdit[];
-  selectedParagraphId: string | null;
-  previewMode: WordPreviewMode;
-  onChangePreviewMode: (mode: WordPreviewMode) => void;
   paragraphImprovements: Record<string, ParagraphImprovementState>;
   auditingGrammarParagraphId: string | null;
-  onSelectParagraph: (paragraphId: string) => void;
   onUpdateEditStatus: (editId: string, status: EditStatus) => void;
   onManualEditParagraph: (paragraphId: string, newText: string) => void;
   onImproveParagraph: (paragraphId: string) => void;
@@ -299,9 +300,11 @@ interface WordParagraphBlockProps {
   previewMode: WordPreviewMode;
   highlightQuranEnabled: boolean;
   isSelected: boolean;
+  isBookmarked: boolean;
   improvementState?: ParagraphImprovementState;
   isAuditingGrammar: boolean;
   onSelect: (paragraphId: string) => void;
+  onToggleBookmark: (paragraphId: string) => void;
   onUpdateEditStatus: (editId: string, status: EditStatus) => void;
   onManualEdit: (paragraphId: string, newText: string) => void;
   onImproveParagraph: (paragraphId: string) => void;
@@ -319,9 +322,11 @@ const WordParagraphBlock = React.memo(function WordParagraphBlock({
   previewMode,
   highlightQuranEnabled,
   isSelected,
+  isBookmarked,
   improvementState,
   isAuditingGrammar,
   onSelect,
+  onToggleBookmark,
   onUpdateEditStatus,
   onManualEdit,
   onImproveParagraph,
@@ -555,7 +560,7 @@ const WordParagraphBlock = React.memo(function WordParagraphBlock({
   return (
     <div
       ref={(node) => registerNodeRef(paragraph.id, node)}
-      className="group relative"
+      className="group relative [content-visibility:auto] [contain-intrinsic-size:auto_72px]"
     >
       {/* Simulated Blank Lines when Extra Enters Exist & Are Not Yet Collapsed */}
       {showPreservedBlankLines && (
@@ -640,11 +645,19 @@ const WordParagraphBlock = React.memo(function WordParagraphBlock({
         className={`relative rounded-lg px-3.5 py-2.5 -mx-3.5 transition-colors cursor-pointer ${
           isSelected
             ? 'bg-[#F2F8F6] ring-1 ring-[#0F5C4D]/35'
-            : isModified && previewMode === 'track_changes'
-              ? 'hover:bg-[#FAFBF9]'
-              : 'hover:bg-[#F8F9F7]'
+            : isBookmarked
+              ? 'bg-[#FFFBEB]/40 hover:bg-[#FFFBEB]/70'
+              : isModified && previewMode === 'track_changes'
+                ? 'hover:bg-[#FAFBF9]'
+                : 'hover:bg-[#F8F9F7]'
         }`}
       >
+        {isBookmarked && (
+          <BookmarkCheck
+            aria-label="فقرة مُعلَّمة"
+            className="h-3.5 w-3.5 text-[#B45309] absolute left-1.5 top-2 pointer-events-none"
+          />
+        )}
         {/* Subtle Word Track-Changes / Grammar Warning / Quran Margin Indicator Line (Right margin for RTL) */}
         {(isModified ||
           pendingCount > 0 ||
@@ -1105,6 +1118,24 @@ const WordParagraphBlock = React.memo(function WordParagraphBlock({
 
                 <button
                   type="button"
+                  onClick={() => onToggleBookmark(paragraph.id)}
+                  aria-pressed={isBookmarked}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+                    isBookmarked
+                      ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                      : 'bg-[#FFFFFF] border-[#D4DCD1] text-[#3B4A44] hover:border-[#B45309] hover:text-[#92400E]'
+                  }`}
+                >
+                  {isBookmarked ? (
+                    <BookmarkCheck className="h-3 w-3" />
+                  ) : (
+                    <Bookmark className="h-3 w-3" />
+                  )}
+                  <span>{isBookmarked ? 'مُعلَّمة' : 'علامة مرجعية'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleStartManualEdit}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-[#3B4A44] bg-[#FFFFFF] border border-[#D4DCD1] hover:border-[#0F5C4D] hover:text-[#0F5C4D] transition-colors whitespace-nowrap"
                 >
@@ -1361,15 +1392,11 @@ const BODY_WINDOW_STEP = 80;
 const INITIAL_FOOTNOTE_WINDOW = 60;
 const FOOTNOTE_WINDOW_STEP = 60;
 
-export default function WordPageSimulator({
+export default React.memo(function WordPageSimulator({
   document,
   edits,
-  selectedParagraphId,
-  previewMode,
-  onChangePreviewMode,
   paragraphImprovements,
   auditingGrammarParagraphId,
-  onSelectParagraph,
   onUpdateEditStatus,
   onManualEditParagraph,
   onImproveParagraph,
@@ -1378,6 +1405,25 @@ export default function WordPageSimulator({
   onApplyParagraphImprovement,
   onDismissParagraphImprovement,
 }: WordPageSimulatorProps) {
+  const { state: wb, dispatch } = useWorkbench();
+  const { selectedParagraphId, wordPreviewMode: previewMode, bookmarkedIds } = wb;
+
+  const bookmarkedSet = useMemo(() => new Set(bookmarkedIds), [bookmarkedIds]);
+
+  const handleSelectParagraph = React.useCallback(
+    (paragraphId: string) => {
+      dispatch({ type: 'TOGGLE_PARAGRAPH_SELECTION', paragraphId });
+    },
+    [dispatch]
+  );
+
+  const handleToggleBookmark = React.useCallback(
+    (paragraphId: string) => {
+      dispatch({ type: 'TOGGLE_BOOKMARK', paragraphId });
+    },
+    [dispatch]
+  );
+
   const paragraphNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bodySentinelRef = useRef<HTMLDivElement>(null);
@@ -1570,7 +1616,7 @@ export default function WordPageSimulator({
     if (ids.length === 0) return;
     const currentIdx = selectedParagraphId ? ids.indexOf(selectedParagraphId) : -1;
     const nextId = ids[(currentIdx + 1) % ids.length];
-    onSelectParagraph(nextId);
+    dispatch({ type: 'SELECT_PARAGRAPH', paragraphId: nextId });
   };
 
   return (
@@ -1639,7 +1685,7 @@ export default function WordPageSimulator({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => onChangePreviewMode(opt.id)}
+                onClick={() => dispatch({ type: 'SET_PREVIEW_MODE', mode: opt.id })}
                 className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   previewMode === opt.id
                     ? 'bg-[#FFFFFF] text-[#0F5C4D] shadow-xs'
@@ -1682,13 +1728,15 @@ export default function WordPageSimulator({
                   key={p.id}
                   paragraph={p}
                   displayIndex={idx + 1}
-                  paragraphEdits={editsByParagraph.get(p.id) ?? []}
+                  paragraphEdits={editsByParagraph.get(p.id) ?? EMPTY_EDITS}
                   previewMode={previewMode}
                   highlightQuranEnabled={highlightQuranEnabled}
                   isSelected={selectedParagraphId === p.id}
+                  isBookmarked={bookmarkedSet.has(p.id)}
                   improvementState={paragraphImprovements[p.id]}
                   isAuditingGrammar={auditingGrammarParagraphId === p.id}
-                  onSelect={onSelectParagraph}
+                  onSelect={handleSelectParagraph}
+                  onToggleBookmark={handleToggleBookmark}
                   onUpdateEditStatus={onUpdateEditStatus}
                   onManualEdit={onManualEditParagraph}
                   onImproveParagraph={onImproveParagraph}
@@ -1736,13 +1784,15 @@ export default function WordPageSimulator({
                     key={fn.id}
                     paragraph={fn}
                     displayIndex={idx + 1}
-                    paragraphEdits={editsByParagraph.get(fn.id) ?? []}
+                    paragraphEdits={editsByParagraph.get(fn.id) ?? EMPTY_EDITS}
                     previewMode={previewMode}
                     highlightQuranEnabled={highlightQuranEnabled}
                     isSelected={selectedParagraphId === fn.id}
+                    isBookmarked={bookmarkedSet.has(fn.id)}
                     improvementState={paragraphImprovements[fn.id]}
                     isAuditingGrammar={auditingGrammarParagraphId === fn.id}
-                    onSelect={onSelectParagraph}
+                    onSelect={handleSelectParagraph}
+                    onToggleBookmark={handleToggleBookmark}
                     onUpdateEditStatus={onUpdateEditStatus}
                     onManualEdit={onManualEditParagraph}
                     onImproveParagraph={onImproveParagraph}
@@ -1789,4 +1839,4 @@ export default function WordPageSimulator({
       </div>
     </section>
   );
-}
+});

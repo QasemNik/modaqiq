@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   BookMarked,
   Check,
   CheckCheck,
@@ -26,6 +27,8 @@ import {
   ExportMode,
 } from '@/lib/types';
 import { extractGlossaryTermFromEdit } from '@/lib/ai-efficiency';
+import { createFilterPreset } from '@/lib/editor-bookmarks';
+import { useWorkbench } from './WorkbenchContext';
 
 interface EditsInspectorPanelProps {
   allCategories: EditCategory[];
@@ -33,10 +36,6 @@ interface EditsInspectorPanelProps {
   totalEditsCount: number;
   filteredEdits: EditorialEdit[];
   stats: { accepted: number; rejected: number; pending: number };
-  filterCategory: EditCategory | 'all';
-  filterStatus: EditStatus | 'all';
-  filterRuleName: string | 'all';
-  activeEditId: string | null;
   exportMode: ExportMode;
   isExporting: boolean;
   canUndo: boolean;
@@ -45,17 +44,12 @@ interface EditsInspectorPanelProps {
   canRedo: boolean;
   redoLabel?: string;
   onRedoLastAction: () => void;
-  onChangeFilterCategory: (cat: EditCategory | 'all') => void;
-  onChangeFilterStatus: (status: EditStatus | 'all') => void;
-  onChangeFilterRuleName: (ruleName: string | 'all') => void;
-  onSelectActiveEdit: (editId: string, paragraphId: string) => void;
   onUpdateEditStatus: (editId: string, status: EditStatus) => void;
   onBulkUpdateStatus: (status: EditStatus, category?: EditCategory) => void;
   onBulkUpdateByRule: (ruleName: string, status: EditStatus) => void;
   onAddTermToGlossaryFromEdit: (editId: string) => void;
-  onSelectParagraph: (paragraphId: string) => void;
   onExportDocx: (modeOverride?: ExportMode) => void;
-  onCollapse?: () => void;
+  hideCollapseButton?: boolean;
 }
 
 interface RuleGroupSummary {
@@ -70,16 +64,12 @@ interface RuleGroupSummary {
 const INITIAL_EDITS_WINDOW = 80;
 const EDITS_WINDOW_STEP = 80;
 
-export default function EditsInspectorPanel({
+export default React.memo(function EditsInspectorPanel({
   allCategories,
   allEdits,
   totalEditsCount,
   filteredEdits,
   stats,
-  filterCategory,
-  filterStatus,
-  filterRuleName,
-  activeEditId,
   exportMode,
   isExporting,
   canUndo,
@@ -88,22 +78,46 @@ export default function EditsInspectorPanel({
   canRedo,
   redoLabel,
   onRedoLastAction,
-  onChangeFilterCategory,
-  onChangeFilterStatus,
-  onChangeFilterRuleName,
-  onSelectActiveEdit,
   onUpdateEditStatus,
   onBulkUpdateStatus,
   onBulkUpdateByRule,
   onAddTermToGlossaryFromEdit,
-  onSelectParagraph,
   onExportDocx,
-  onCollapse,
+  hideCollapseButton = false,
 }: EditsInspectorPanelProps) {
+  const { state: wb, dispatch } = useWorkbench();
+  const { filterCategory, filterStatus, filterRuleName, activeEditId, filterPresets } = wb;
+
+  const effectiveActiveEditId = useMemo(() => {
+    if (activeEditId && filteredEdits.some((e) => e.id === activeEditId)) {
+      return activeEditId;
+    }
+    return filteredEdits[0]?.id ?? null;
+  }, [activeEditId, filteredEdits]);
+
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [showRuleGroups, setShowRuleGroups] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [isSavingPreset, setIsSavingPreset] = useState(false);
+  const [presetNameInput, setPresetNameInput] = useState('');
+
+  const hasActiveFilter =
+    filterCategory !== 'all' || filterStatus !== 'all' || filterRuleName !== 'all';
+
+  const handleSavePreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = createFilterPreset(
+      presetNameInput,
+      filterCategory,
+      filterStatus,
+      filterRuleName
+    );
+    if (!created) return;
+    dispatch({ type: 'ADD_FILTER_PRESET', preset: created });
+    setPresetNameInput('');
+    setIsSavingPreset(false);
+  };
 
   const filterKey = `${filterCategory}:${filterStatus}:${filterRuleName}:${filteredEdits.length}`;
   const [windowState, setWindowState] = useState<{ key: string; limit: number }>({
@@ -146,14 +160,14 @@ export default function EditsInspectorPanel({
 
   // Keep active edit card scrolled into view during keyboard navigation (J/K)
   useEffect(() => {
-    if (!activeEditId || !listRef.current) return;
+    if (!effectiveActiveEditId || !listRef.current) return;
     const activeEl = listRef.current.querySelector<HTMLElement>(
-      `[data-edit-card-id="${CSS.escape(activeEditId)}"]`
+      `[data-edit-card-id="${CSS.escape(effectiveActiveEditId)}"]`
     );
     if (activeEl) {
       activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [activeEditId]);
+  }, [effectiveActiveEditId]);
 
   useEffect(() => {
     const root = listRef.current;
@@ -227,10 +241,10 @@ export default function EditsInspectorPanel({
               </button>
             )}
 
-            {onCollapse && (
+            {!hideCollapseButton && (
               <button
                 type="button"
-                onClick={onCollapse}
+                onClick={() => dispatch({ type: 'SET_INSPECTOR_OPEN', open: false })}
                 title="طيّ سجل التعديلات لتوسيع صفحة Word"
                 aria-label="طيّ سجل التعديلات"
                 className="hidden lg:inline-flex p-1.5 rounded-md text-[#5C6B65] hover:bg-[#ECEFE9] hover:text-[#18231F] transition-colors"
@@ -365,7 +379,7 @@ export default function EditsInspectorPanel({
             </span>
             <button
               type="button"
-              onClick={() => onChangeFilterRuleName('all')}
+              onClick={() => dispatch({ type: 'SET_FILTER_RULE', ruleName: 'all' })}
               className="inline-flex items-center gap-0.5 text-[#1E40AF] hover:text-[#1D4ED8] font-semibold shrink-0"
             >
               <X className="h-3 w-3" />
@@ -390,7 +404,10 @@ export default function EditsInspectorPanel({
                   <button
                     type="button"
                     onClick={() =>
-                      onChangeFilterRuleName(isSelectedRule ? 'all' : group.ruleName)
+                      dispatch({
+                        type: 'SET_FILTER_RULE',
+                        ruleName: isSelectedRule ? 'all' : group.ruleName,
+                      })
                     }
                     className="text-right min-w-0 flex-1 space-y-0.5"
                     title="انقر لتصفية سجل التعديلات على هذه القاعدة فقط"
@@ -438,10 +455,13 @@ export default function EditsInspectorPanel({
             <select
               aria-label="تصفية حسب التصنيف"
               value={filterCategory}
-              onChange={(e) => {
-                onChangeFilterCategory(e.target.value as EditCategory | 'all');
-                onChangeFilterRuleName('all');
-              }}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_FILTER_CATEGORY',
+                  category: e.target.value as EditCategory | 'all',
+                  resetRule: true,
+                })
+              }
               className="w-full text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md px-2 py-1.5 text-[#18231F] focus:outline-none focus:border-[#0F5C4D]"
             >
               <option value="all">جميع التصنيفات</option>
@@ -472,7 +492,10 @@ export default function EditsInspectorPanel({
                     type="button"
                     aria-pressed={isActive}
                     onClick={() =>
-                      onChangeFilterStatus(item.id as EditStatus | 'all')
+                      dispatch({
+                        type: 'SET_FILTER_STATUS',
+                        status: item.id as EditStatus | 'all',
+                      })
                     }
                     className={`flex flex-col items-center justify-center rounded-md px-1 py-1 text-[10px] leading-tight transition-colors ${
                       isActive
@@ -488,6 +511,93 @@ export default function EditsInspectorPanel({
                 );
               })}
             </div>
+
+            {/* Saved Editor Filter Presets */}
+            {(filterPresets.length > 0 || hasActiveFilter) && (
+              <div className="space-y-1.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  {filterPresets.map((preset) => {
+                    const isPresetActive =
+                      filterCategory === preset.category &&
+                      filterStatus === preset.status &&
+                      filterRuleName === preset.ruleName;
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`inline-flex items-center rounded-md border text-[10px] transition-colors ${
+                          isPresetActive
+                            ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                            : 'bg-[#FFFFFF] border-[#D4DCD1] text-[#3B4A44] hover:border-[#0F5C4D]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'APPLY_FILTER_PRESET', preset })}
+                          className="px-2 py-0.5 font-medium truncate max-w-[140px]"
+                          title={`تطبيق التصفية المحفوظة: ${preset.name}`}
+                        >
+                          {preset.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            dispatch({ type: 'DELETE_FILTER_PRESET', presetId: preset.id })
+                          }
+                          aria-label={`حذف التصفية ${preset.name}`}
+                          className={`pl-1 pr-0.5 py-0.5 transition-opacity opacity-70 hover:opacity-100 ${
+                            isPresetActive ? 'text-white' : 'text-[#5C6B65] hover:text-[#B91C1C]'
+                          }`}
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {hasActiveFilter && !isSavingPreset && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSavingPreset(true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-[#0F5C4D]/60 text-[10px] font-medium text-[#0F5C4D] hover:bg-[#F2F8F6] transition-colors whitespace-nowrap"
+                    >
+                      <BookmarkPlus className="h-3 w-3 shrink-0" />
+                      <span>حفظ التصفية</span>
+                    </button>
+                  )}
+                </div>
+
+                {isSavingPreset && (
+                  <form onSubmit={handleSavePreset} className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={presetNameInput}
+                      onChange={(e) => setPresetNameInput(e.target.value)}
+                      placeholder="اسم التصفية (مثل: هوامش قيد المراجعة)"
+                      maxLength={60}
+                      autoFocus
+                      className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-[#FFFFFF] border border-[#0F5C4D] rounded-md text-[#18231F] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2 py-1 rounded-md bg-[#0F5C4D] text-white text-[11px] font-medium hover:bg-[#0B493D] whitespace-nowrap"
+                    >
+                      حفظ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSavingPreset(false);
+                        setPresetNameInput('');
+                      }}
+                      aria-label="إلغاء حفظ التصفية"
+                      className="p-1 rounded-md text-[#5C6B65] hover:bg-[#ECEFE9]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] text-[#5C6B65] pt-0.5">
               <span>
@@ -524,6 +634,13 @@ export default function EditsInspectorPanel({
                 </kbd>{' '}
                 معجم
               </span>
+              <span>·</span>
+              <span>
+                <kbd className="font-mono px-1 py-px rounded bg-[#F1F3F0] border border-[#D4DCD1] text-[#B45309]">
+                  B
+                </kbd>{' '}
+                علامة
+              </span>
             </div>
           </div>
         )}
@@ -557,7 +674,7 @@ export default function EditsInspectorPanel({
               const isAccepted = edit.status === 'accepted';
               const isRejected = edit.status === 'rejected';
               const isPending = edit.status === 'pending';
-              const isActiveCard = activeEditId === edit.id;
+              const isActiveCard = effectiveActiveEditId === edit.id;
               const isVerifiedQuran = Boolean(edit.isVerified);
               const isGrammarWarn = Boolean(edit.isGrammarWarning);
               const isConfirmedGrammar = edit.grammarSeverity !== 'possible';
@@ -577,8 +694,14 @@ export default function EditsInspectorPanel({
                 <div
                   key={edit.id}
                   data-edit-card-id={edit.id}
-                  onClick={() => onSelectActiveEdit(edit.id, edit.paragraphId)}
-                  className={`p-3.5 space-y-2.5 transition-colors cursor-pointer ${
+                  onClick={() =>
+                    dispatch({
+                      type: 'SELECT_ACTIVE_EDIT',
+                      editId: edit.id,
+                      paragraphId: edit.paragraphId,
+                    })
+                  }
+                  className={`p-3.5 space-y-2.5 transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_150px] ${
                     isActiveCard
                       ? 'bg-[#F2F8F6]/70 ring-1 ring-inset ring-[#0F5C4D]/40'
                       : isRejected
@@ -731,7 +854,13 @@ export default function EditsInspectorPanel({
                     <div className="flex items-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => onSelectParagraph(edit.paragraphId)}
+                        onClick={() =>
+                          dispatch({
+                            type: 'SELECT_PARAGRAPH',
+                            paragraphId: edit.paragraphId,
+                            switchToWord: true,
+                          })
+                        }
                         className="text-[11px] text-[#5C6B65] hover:text-[#0F5C4D] hover:underline whitespace-nowrap"
                       >
                         إظهار في Word
@@ -856,4 +985,4 @@ export default function EditsInspectorPanel({
       )}
     </aside>
   );
-}
+});

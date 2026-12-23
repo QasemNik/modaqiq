@@ -1,4 +1,4 @@
-# AGENTS.md — Repository Engineering & AI Guidelines (`QasemNik/mudaqiq`)
+# AGENTS.md — Repository Engineering & AI Guidelines (`QasemNik/modaqiq`)
 
 This repository implements **«مدقّق» (Modaqiq)** — an Arabic RTL scholarly Microsoft Word (`.docx`) editorial and proofreading studio built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, and **Tailwind CSS v4**.
 
@@ -47,4 +47,4 @@ npm run lint
 npm run build
 bun audit
 ```
-All automated tests, lint checks, and TypeScript production builds must pass with zero errors and zero warnings before pushing to `https://github.com/QasemNik/mudaqiq`.
+All automated tests, lint checks, and TypeScript production builds must pass with zero errors and zero warnings before pushing to `https://github.com/QasemNik/modaqiq`.

@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   CheckCircle2,
   Highlighter,
   MessageSquareWarning,
@@ -10,51 +12,205 @@ import {
   Search,
 } from 'lucide-react';
 import { DocParagraph, EditorialEdit } from '@/lib/types';
+import { useWorkbench } from './WorkbenchContext';
 
 interface ParagraphNavigatorSidebarProps {
   paragraphs: DocParagraph[];
   edits: EditorialEdit[];
-  selectedParagraphId: string | null;
-  onSelectParagraph: (paragraphId: string | null) => void;
-  onCollapse?: () => void;
+  hideCollapseButton?: boolean;
 }
 
-type NavFilter = 'all' | 'modified' | 'quran' | 'footnotes';
+type NavFilter = 'all' | 'bookmarked' | 'quran' | 'modified' | 'footnotes';
 
 const INITIAL_NAV_WINDOW = 100;
 const NAV_WINDOW_STEP = 100;
 
-export default function ParagraphNavigatorSidebar({
+interface ParagraphMeta {
+  total: number;
+  accepted: number;
+  pending: number;
+  hasAdvisory: boolean;
+  hasVerifiedQuran: boolean;
+  hasQuranVerse: boolean;
+  hasUnmarkedQuran: boolean;
+  hasGrammarWarning: boolean;
+}
+
+interface NavigatorRowProps {
+  paragraph: DocParagraph;
+  globalIndex: number;
+  meta?: ParagraphMeta;
+  isSelected: boolean;
+  isBookmarked: boolean;
+  onSelect: (paragraphId: string | null) => void;
+  onToggleBookmark: (paragraphId: string) => void;
+}
+
+const NavigatorParagraphRow = React.memo(function NavigatorParagraphRow({
+  paragraph: p,
+  globalIndex,
+  meta,
+  isSelected,
+  isBookmarked,
+  onSelect,
+  onToggleBookmark,
+}: NavigatorRowProps) {
+  const isModified = p.rawText !== p.editedText;
+
+  return (
+    <div
+      className={`group p-3 space-y-1 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_78px] ${
+        isSelected
+          ? 'bg-[#F2F8F6]'
+          : isBookmarked
+            ? 'bg-[#FFFBEB]/45 hover:bg-[#FFFBEB]/75'
+            : 'bg-[#FFFFFF] hover:bg-[#FAFBF9]'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 text-[11px] text-[#5C6B65]">
+        <button
+          type="button"
+          onClick={() => onSelect(isSelected ? null : p.id)}
+          className="flex items-center gap-1.5 min-w-0 tabular-nums text-right flex-1"
+        >
+          <span className="font-mono text-[#7C8B84]">#{globalIndex}</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-medium text-[#18231F] truncate">
+            {p.styleLabel}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0 tabular-nums">
+          {meta?.hasUnmarkedQuran && (
+            <Highlighter
+              className="h-3 w-3 text-[#CA8A04]"
+              aria-label="آية قرآنية مكتشفة بدون أقواس ﴿ ﴾"
+            />
+          )}
+          {meta?.hasVerifiedQuran && (
+            <CheckCircle2
+              className="h-3 w-3 text-[#15803D]"
+              aria-label="آية مطابقة للمصحف المحلي"
+            />
+          )}
+          {meta?.hasGrammarWarning && (
+            <MessageSquareWarning
+              className="h-3 w-3 text-[#1D4ED8]"
+              aria-label="تنبيه صرفي أو نحوي"
+            />
+          )}
+          {meta?.hasAdvisory && (
+            <AlertTriangle
+              className="h-3 w-3 text-[#D97706]"
+              aria-label="تنبيه مراجعة"
+            />
+          )}
+          {meta && meta.total > 0 ? (
+            <span
+              className={`font-medium ${
+                meta.pending > 0 ? 'text-[#B45309]' : 'text-[#0F5C4D]'
+              }`}
+            >
+              {meta.accepted}/{meta.total}
+            </span>
+          ) : isModified ? (
+            <span className="text-[#0F5C4D] font-medium">معدّل</span>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleBookmark(p.id);
+            }}
+            aria-label={isBookmarked ? 'إزالة العلامة المرجعية' : 'إضافة علامة مرجعية'}
+            aria-pressed={isBookmarked}
+            title={isBookmarked ? 'إزالة من الفقرات المُعلَّمة' : 'تعلِيم الفقرة للعودة إليها'}
+            className={`p-0.5 rounded transition-colors ${
+              isBookmarked
+                ? 'text-[#B45309] hover:text-[#92400E]'
+                : 'text-[#9AA5A0] opacity-70 hover:opacity-100 hover:text-[#B45309]'
+            }`}
+          >
+            {isBookmarked ? (
+              <BookmarkCheck className="h-3.5 w-3.5" />
+            ) : (
+              <Bookmark className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onSelect(isSelected ? null : p.id)}
+        className="block w-full text-right"
+      >
+        <p className="font-arabic-book text-sm leading-relaxed text-[#2F3E38] line-clamp-2">
+          {p.editedText}
+        </p>
+      </button>
+    </div>
+  );
+});
+
+export default React.memo(function ParagraphNavigatorSidebar({
   paragraphs,
   edits,
-  selectedParagraphId,
-  onSelectParagraph,
-  onCollapse,
+  hideCollapseButton = false,
 }: ParagraphNavigatorSidebarProps) {
+  const { state: wb, dispatch } = useWorkbench();
+  const { selectedParagraphId, bookmarkedIds } = wb;
+
   const [searchQuery, setSearchQuery] = useState('');
+  const [jumpInput, setJumpInput] = useState('');
   const [navFilter, setNavFilter] = useState<NavFilter>('all');
+  const deferredSearch = useDeferredValue(searchQuery);
+
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const filterKey = `${navFilter}:${searchQuery.trim()}:${paragraphs.length}`;
+  const filterKey = `${navFilter}:${deferredSearch.trim()}:${paragraphs.length}:${
+    navFilter === 'bookmarked' ? bookmarkedIds.length : ''
+  }`;
   const [windowState, setWindowState] = useState<{ key: string; limit: number }>({
     key: filterKey,
     limit: INITIAL_NAV_WINDOW,
   });
 
+  const bookmarkedSet = useMemo(() => new Set(bookmarkedIds), [bookmarkedIds]);
+
+  const handleSelectParagraph = React.useCallback(
+    (paragraphId: string | null) => {
+      dispatch({
+        type: 'SELECT_PARAGRAPH',
+        paragraphId,
+        switchToWord: Boolean(paragraphId),
+      });
+    },
+    [dispatch]
+  );
+
+  const handleToggleBookmark = React.useCallback(
+    (paragraphId: string) => {
+      dispatch({ type: 'TOGGLE_BOOKMARK', paragraphId });
+    },
+    [dispatch]
+  );
+
+  const handleJumpToNumber = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(jumpInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || paragraphs.length === 0) return;
+    const clampedIdx = Math.min(paragraphs.length, Math.max(1, parsed)) - 1;
+    const target = paragraphs[clampedIdx];
+    if (target) {
+      handleSelectParagraph(target.id);
+      setJumpInput('');
+    }
+  };
+
   const metaByParagraph = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        total: number;
-        accepted: number;
-        pending: number;
-        hasAdvisory: boolean;
-        hasVerifiedQuran: boolean;
-        hasQuranVerse: boolean;
-        hasUnmarkedQuran: boolean;
-        hasGrammarWarning: boolean;
-      }
-    >();
+    const map = new Map<string, ParagraphMeta>();
     for (const edit of edits) {
       const current = map.get(edit.paragraphId) ?? {
         total: 0,
@@ -90,10 +246,13 @@ export default function ParagraphNavigatorSidebar({
   }, [edits]);
 
   const filteredParagraphs = useMemo(() => {
-    const q = searchQuery.trim();
+    const q = deferredSearch.trim();
     const list: Array<{ paragraph: DocParagraph; globalIndex: number }> = [];
     for (let i = 0; i < paragraphs.length; i++) {
       const p = paragraphs[i];
+      if (navFilter === 'bookmarked' && !bookmarkedSet.has(p.id)) {
+        continue;
+      }
       if (
         navFilter === 'footnotes' &&
         p.sourcePart !== 'footnotes' &&
@@ -118,7 +277,7 @@ export default function ParagraphNavigatorSidebar({
       list.push({ paragraph: p, globalIndex: i + 1 });
     }
     return list;
-  }, [paragraphs, navFilter, searchQuery, metaByParagraph]);
+  }, [paragraphs, navFilter, deferredSearch, metaByParagraph, bookmarkedSet]);
 
   const effectiveLimit =
     windowState.key === filterKey ? windowState.limit : INITIAL_NAV_WINDOW;
@@ -151,10 +310,22 @@ export default function ParagraphNavigatorSidebar({
     return () => observer.disconnect();
   }, [filterKey, hasMore]);
 
-  const modifiedTotal = useMemo(
-    () => paragraphs.filter((p) => p.rawText !== p.editedText).length,
-    [paragraphs]
-  );
+  const modifiedTotal = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < paragraphs.length; i++) {
+      if (paragraphs[i].rawText !== paragraphs[i].editedText) count++;
+    }
+    return count;
+  }, [paragraphs]);
+
+  const activeBookmarksCount = useMemo(() => {
+    if (bookmarkedIds.length === 0) return 0;
+    let count = 0;
+    for (let i = 0; i < paragraphs.length; i++) {
+      if (bookmarkedSet.has(paragraphs[i].id)) count++;
+    }
+    return count;
+  }, [paragraphs, bookmarkedIds.length, bookmarkedSet]);
 
   return (
     <aside className="bg-[#FFFFFF] border border-[#E1E5DF] rounded-xl overflow-hidden flex flex-col min-w-0">
@@ -164,13 +335,18 @@ export default function ParagraphNavigatorSidebar({
             <div className="text-sm font-semibold text-[#18231F] truncate">
               معاينة المستند والفقرات ({paragraphs.length})
             </div>
-            <div className="text-[11px] text-[#5C6B65] tabular-nums">
-              {modifiedTotal} فقرة معدّلة
+            <div className="text-[11px] text-[#5C6B65] tabular-nums flex flex-wrap items-center gap-x-2">
+              <span>{modifiedTotal} فقرة معدّلة</span>
+              {activeBookmarksCount > 0 && (
+                <span className="text-[#B45309] font-medium">
+                  · {activeBookmarksCount} مُعلَّمة
+                </span>
+              )}
               {selectedParagraphId && (
                 <button
                   type="button"
-                  onClick={() => onSelectParagraph(null)}
-                  className="mr-2 text-[#0F5C4D] font-medium hover:underline"
+                  onClick={() => handleSelectParagraph(null)}
+                  className="text-[#0F5C4D] font-medium hover:underline"
                 >
                   إلغاء التحديد
                 </button>
@@ -178,10 +354,10 @@ export default function ParagraphNavigatorSidebar({
             </div>
           </div>
 
-          {onCollapse && (
+          {!hideCollapseButton && (
             <button
               type="button"
-              onClick={onCollapse}
+              onClick={() => dispatch({ type: 'SET_NAVIGATOR_OPEN', open: false })}
               title="طيّ قائمة الفقرات لتوسيع صفحة Word"
               aria-label="طيّ قائمة الفقرات"
               className="hidden lg:inline-flex p-1.5 rounded-md text-[#5C6B65] hover:bg-[#ECEFE9] hover:text-[#18231F] transition-colors shrink-0"
@@ -191,23 +367,41 @@ export default function ParagraphNavigatorSidebar({
           )}
         </div>
 
-        {/* Search Input */}
-        <div className="relative">
-          <Search className="h-3.5 w-3.5 text-[#7C8B84] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="بحث سريع في الفقرات..."
-            className="w-full pr-8 pl-2.5 py-1.5 text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md text-[#18231F] placeholder:text-[#8A9791] focus:outline-none focus:border-[#0F5C4D]"
-          />
+        {/* Search + Quick Jump to Paragraph # */}
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="h-3.5 w-3.5 text-[#7C8B84] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="بحث سريع في الفقرات..."
+              className="w-full pr-8 pl-2 py-1.5 text-xs bg-[#FFFFFF] border border-[#D4DCD1] rounded-md text-[#18231F] placeholder:text-[#8A9791] focus:outline-none focus:border-[#0F5C4D]"
+            />
+          </div>
+          {paragraphs.length > 0 && (
+            <form onSubmit={handleJumpToNumber} className="flex items-center shrink-0">
+              <input
+                type="number"
+                min={1}
+                max={paragraphs.length}
+                value={jumpInput}
+                onChange={(e) => setJumpInput(e.target.value)}
+                placeholder="#"
+                aria-label="انتقال مباشر إلى رقم الفقرة"
+                title={`انتقال سريع إلى فقرة (1 - ${paragraphs.length}) ثم Enter`}
+                className="w-14 px-1.5 py-1.5 text-xs text-center font-mono bg-[#FFFFFF] border border-[#D4DCD1] rounded-md text-[#18231F] placeholder:text-[#8A9791] focus:outline-none focus:border-[#0F5C4D] tabular-nums"
+              />
+            </form>
+          )}
         </div>
 
         {/* Compact Filter Bar */}
-        <div className="flex items-center gap-1 p-0.5 bg-[#F1F3F0] rounded-lg border border-[#E1E5DF]">
+        <div className="grid grid-cols-5 gap-0.5 p-0.5 bg-[#F1F3F0] rounded-lg border border-[#E1E5DF]">
           {(
             [
               { id: 'all', label: 'الكل' },
+              { id: 'bookmarked', label: activeBookmarksCount > 0 ? `علّم(${activeBookmarksCount})` : 'المُعلَّمة' },
               { id: 'quran', label: 'الآيات' },
               { id: 'modified', label: 'المعدّلة' },
               { id: 'footnotes', label: 'الهوامش' },
@@ -217,7 +411,7 @@ export default function ParagraphNavigatorSidebar({
               key={tab.id}
               type="button"
               onClick={() => setNavFilter(tab.id)}
-              className={`flex-1 px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-1 py-1 text-[10px] font-medium rounded-md transition-colors truncate whitespace-nowrap ${
                 navFilter === tab.id
                   ? 'bg-[#FFFFFF] text-[#0F5C4D] shadow-xs'
                   : 'text-[#5C6B65] hover:text-[#18231F]'
@@ -229,89 +423,33 @@ export default function ParagraphNavigatorSidebar({
         </div>
       </div>
 
-      {/* Scrollable Paragraph Outline List (Windowed) */}
+      {/* Scrollable Paragraph Outline List (Windowed + content-visibility) */}
       <div
         ref={listRef}
         className="divide-y divide-[#ECEFE9] max-h-[68vh] overflow-y-auto"
       >
         {filteredParagraphs.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#5C6B65]">
-            لا توجد فقرات مطابقة للبحث أو التصفية الحالية.
+          <div className="p-6 text-center text-xs text-[#5C6B65] space-y-2">
+            <div>
+              {navFilter === 'bookmarked'
+                ? 'لا توجد فقرات مُعلَّمة في هذا المستند بعد. اضغط أيقونة العلامة أو اختصار B.'
+                : 'لا توجد فقرات مطابقة للبحث أو التصفية الحالية.'}
+            </div>
           </div>
         ) : (
           <>
-            {visibleParagraphs.map(({ paragraph: p, globalIndex }) => {
-              const meta = metaByParagraph.get(p.id);
-              const isSelected = selectedParagraphId === p.id;
-              const isModified = p.rawText !== p.editedText;
-
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectParagraph(isSelected ? null : p.id)}
-                  className={`w-full text-right p-3 space-y-1 transition-colors ${
-                    isSelected
-                      ? 'bg-[#F2F8F6]'
-                      : 'bg-[#FFFFFF] hover:bg-[#FAFBF9]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#5C6B65]">
-                    <div className="flex items-center gap-1.5 min-w-0 tabular-nums">
-                      <span className="font-mono text-[#7C8B84]">
-                        #{globalIndex}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-medium text-[#18231F] truncate">
-                        {p.styleLabel}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                      {meta?.hasUnmarkedQuran && (
-                        <Highlighter
-                          className="h-3 w-3 text-[#CA8A04]"
-                          aria-label="آية قرآنية مكتشفة بدون أقواس ﴿ ﴾"
-                        />
-                      )}
-                      {meta?.hasVerifiedQuran && (
-                        <CheckCircle2
-                          className="h-3 w-3 text-[#15803D]"
-                          aria-label="آية مطابقة للمصحف المحلي"
-                        />
-                      )}
-                      {meta?.hasGrammarWarning && (
-                        <MessageSquareWarning
-                          className="h-3 w-3 text-[#1D4ED8]"
-                          aria-label="تنبيه صرفي أو نحوي"
-                        />
-                      )}
-                      {meta?.hasAdvisory && (
-                        <AlertTriangle
-                          className="h-3 w-3 text-[#D97706]"
-                          aria-label="تنبيه مراجعة"
-                        />
-                      )}
-                      {meta && meta.total > 0 ? (
-                        <span
-                          className={`font-medium ${
-                            meta.pending > 0 ? 'text-[#B45309]' : 'text-[#0F5C4D]'
-                          }`}
-                        >
-                          {meta.accepted}/{meta.total}
-                        </span>
-                      ) : isModified ? (
-                        <span className="text-[#0F5C4D] font-medium">معدّل</span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <p className="font-arabic-book text-sm leading-relaxed text-[#2F3E38] line-clamp-2">
-                    {p.editedText}
-                  </p>
-                </button>
-              );
-            })}
+            {visibleParagraphs.map(({ paragraph: p, globalIndex }) => (
+              <NavigatorParagraphRow
+                key={p.id}
+                paragraph={p}
+                globalIndex={globalIndex}
+                meta={metaByParagraph.get(p.id)}
+                isSelected={selectedParagraphId === p.id}
+                isBookmarked={bookmarkedSet.has(p.id)}
+                onSelect={handleSelectParagraph}
+                onToggleBookmark={handleToggleBookmark}
+              />
+            ))}
 
             {hasMore && (
               <div ref={sentinelRef} className="p-3 text-center">
@@ -334,4 +472,4 @@ export default function ParagraphNavigatorSidebar({
       </div>
     </aside>
   );
-}
+});

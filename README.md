@@ -45,8 +45,8 @@
 #### خطوات التثبيت والتشغيل
 
 ```bash
-git clone https://github.com/QasemNik/mudaqiq.git
-cd mudaqiq
+git clone https://github.com/QasemNik/modaqiq.git
+cd modaqiq
 npm install
 cp .env.example .env.local
 npm run dev
@@ -131,8 +131,8 @@ MODAQIQ_API_TOKEN=""
 #### Installation & Local Development
 
 ```bash
-git clone https://github.com/QasemNik/mudaqiq.git
-cd mudaqiq
+git clone https://github.com/QasemNik/modaqiq.git
+cd modaqiq
 npm install
 cp .env.example .env.local
 npm run dev

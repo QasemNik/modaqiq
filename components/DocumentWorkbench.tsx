@@ -33,6 +33,7 @@ import {
   ProofreadProgress,
 } from '@/lib/types';
 import { SmartFindMatch } from '@/lib/book-tools';
+import { buildDocumentBookmarkKey } from '@/lib/editor-bookmarks';
 import { WorkspaceDocumentSummary } from '@/lib/session-storage';
 import { ComplianceCheckItem } from '@/lib/compliance-audit';
 import WorkbenchZeroState from './workbench/WorkbenchZeroState';
@@ -136,8 +137,13 @@ const INSPECTOR_CATEGORIES: EditCategory[] = [
 ];
 
 export default function DocumentWorkbench(props: DocumentWorkbenchProps) {
+  const docKey = buildDocumentBookmarkKey(
+    props.activeDocumentId,
+    props.document?.fileName,
+    props.document?.paragraphs.length ?? 0
+  );
   return (
-    <WorkbenchProvider>
+    <WorkbenchProvider docKey={docKey}>
       <DocumentWorkbenchInner {...props} />
     </WorkbenchProvider>
   );
@@ -211,7 +217,6 @@ function DocumentWorkbenchInner({
     filterStatus,
     filterRuleName,
     activeEditId,
-    wordPreviewMode,
     bookToolsModal,
     isRecentDrawerOpen,
     isNavigatorOpen,
@@ -236,13 +241,6 @@ function DocumentWorkbenchInner({
     return filteredEdits[0]?.id ?? null;
   }, [activeEditId, filteredEdits]);
 
-  const handleSelectActiveEdit = useCallback(
-    (editId: string, paragraphId: string) => {
-      dispatchWb({ type: 'SELECT_ACTIVE_EDIT', editId, paragraphId });
-    },
-    [dispatchWb]
-  );
-
   // Microsoft Word-style Ctrl+H / Cmd+H shortcut to open Smart Find & Replace immediately
   useEffect(() => {
     if (!document) return;
@@ -256,14 +254,9 @@ function DocumentWorkbenchInner({
     return () => window.removeEventListener('keydown', onShortcut);
   }, [document, dispatchWb]);
 
-  // Rapid editorial keyboard workflow: J/K (navigate), A (accept), R (reject), G (add to glossary), U (pending), Esc (clear)
+  // Rapid editorial keyboard workflow: J/K (navigate), A (accept), R (reject), G (add to glossary), U (pending), B (bookmark), Esc (clear)
   useEffect(() => {
-    if (
-      !document ||
-      filteredEdits.length === 0 ||
-      bookToolsModal.open ||
-      isRecentDrawerOpen
-    ) {
+    if (!document || bookToolsModal.open || isRecentDrawerOpen) {
       return;
     }
 
@@ -284,6 +277,22 @@ function DocumentWorkbenchInner({
       const currentIdx = filteredEdits.findIndex((item) => item.id === effectiveActiveEditId);
       const safeIdx = currentIdx >= 0 ? currentIdx : 0;
       const activeEdit = filteredEdits[safeIdx];
+
+      if (key === 'b') {
+        const targetParagraphId = activeEdit?.paragraphId ?? selectedParagraphId;
+        if (targetParagraphId) {
+          e.preventDefault();
+          dispatchWb({ type: 'TOGGLE_BOOKMARK', paragraphId: targetParagraphId });
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        dispatchWb({ type: 'CLEAR_ON_ESCAPE' });
+        return;
+      }
+
+      if (filteredEdits.length === 0) return;
 
       if (key === 'j' || e.key === 'ArrowDown') {
         e.preventDefault();
@@ -368,11 +377,6 @@ function DocumentWorkbenchInner({
           e.preventDefault();
           onAddTermToGlossaryFromEdit(activeEdit.id);
         }
-        return;
-      }
-
-      if (e.key === 'Escape') {
-        dispatchWb({ type: 'CLEAR_ON_ESCAPE' });
       }
     };
 
@@ -382,6 +386,7 @@ function DocumentWorkbenchInner({
     document,
     filteredEdits,
     effectiveActiveEditId,
+    selectedParagraphId,
     bookToolsModal.open,
     isRecentDrawerOpen,
     onUpdateEditStatus,
@@ -421,24 +426,6 @@ function DocumentWorkbenchInner({
       modifiedParagraphs,
     };
   }, [edits, document]);
-
-  const handleSelectParagraphFromNavigator = useCallback(
-    (paragraphId: string | null) => {
-      dispatchWb({
-        type: 'SELECT_PARAGRAPH',
-        paragraphId,
-        switchToWord: Boolean(paragraphId),
-      });
-    },
-    [dispatchWb]
-  );
-
-  const handleSelectParagraphFromWord = useCallback(
-    (paragraphId: string) => {
-      dispatchWb({ type: 'TOGGLE_PARAGRAPH_SELECTION', paragraphId });
-    },
-    [dispatchWb]
-  );
 
   const handleSelectParagraphFromInspector = useCallback(
     (paragraphId: string) => {
@@ -991,12 +978,8 @@ function DocumentWorkbenchInner({
           <WordPageSimulator
             document={document}
             edits={edits}
-            selectedParagraphId={selectedParagraphId}
-            previewMode={wordPreviewMode}
-            onChangePreviewMode={(mode) => dispatchWb({ type: 'SET_PREVIEW_MODE', mode })}
             paragraphImprovements={paragraphImprovements}
             auditingGrammarParagraphId={auditingGrammarParagraphId}
-            onSelectParagraph={handleSelectParagraphFromWord}
             onUpdateEditStatus={onUpdateEditStatus}
             onManualEditParagraph={onManualEditParagraph}
             onImproveParagraph={onImproveParagraph}
@@ -1011,8 +994,7 @@ function DocumentWorkbenchInner({
           <ParagraphNavigatorSidebar
             paragraphs={document.paragraphs}
             edits={edits}
-            selectedParagraphId={selectedParagraphId}
-            onSelectParagraph={handleSelectParagraphFromNavigator}
+            hideCollapseButton
           />
         )}
 
@@ -1023,10 +1005,6 @@ function DocumentWorkbenchInner({
             totalEditsCount={edits.length}
             filteredEdits={filteredEdits}
             stats={stats}
-            filterCategory={filterCategory}
-            filterStatus={filterStatus}
-            filterRuleName={filterRuleName}
-            activeEditId={effectiveActiveEditId}
             exportMode={exportMode}
             isExporting={isExporting}
             canUndo={canUndo}
@@ -1035,16 +1013,12 @@ function DocumentWorkbenchInner({
             canRedo={canRedo}
             redoLabel={redoLabel}
             onRedoLastAction={onRedoLastAction}
-            onChangeFilterCategory={(category) => dispatchWb({ type: 'SET_FILTER_CATEGORY', category })}
-            onChangeFilterStatus={(status) => dispatchWb({ type: 'SET_FILTER_STATUS', status })}
-            onChangeFilterRuleName={(ruleName) => dispatchWb({ type: 'SET_FILTER_RULE', ruleName })}
-            onSelectActiveEdit={handleSelectActiveEdit}
             onUpdateEditStatus={onUpdateEditStatus}
             onBulkUpdateStatus={onBulkUpdateStatus}
             onBulkUpdateByRule={onBulkUpdateByRule}
             onAddTermToGlossaryFromEdit={onAddTermToGlossaryFromEdit}
-            onSelectParagraph={handleSelectParagraphFromInspector}
             onExportDocx={onExportDocx}
+            hideCollapseButton
           />
         )}
       </div>
@@ -1056,9 +1030,6 @@ function DocumentWorkbenchInner({
           <ParagraphNavigatorSidebar
             paragraphs={document.paragraphs}
             edits={edits}
-            selectedParagraphId={selectedParagraphId}
-            onSelectParagraph={handleSelectParagraphFromNavigator}
-            onCollapse={() => dispatchWb({ type: 'SET_NAVIGATOR_OPEN', open: false })}
           />
         )}
 
@@ -1066,12 +1037,8 @@ function DocumentWorkbenchInner({
         <WordPageSimulator
           document={document}
           edits={edits}
-          selectedParagraphId={selectedParagraphId}
-          previewMode={wordPreviewMode}
-          onChangePreviewMode={(mode) => dispatchWb({ type: 'SET_PREVIEW_MODE', mode })}
           paragraphImprovements={paragraphImprovements}
           auditingGrammarParagraphId={auditingGrammarParagraphId}
-          onSelectParagraph={handleSelectParagraphFromWord}
           onUpdateEditStatus={onUpdateEditStatus}
           onManualEditParagraph={onManualEditParagraph}
           onImproveParagraph={onImproveParagraph}
@@ -1089,10 +1056,6 @@ function DocumentWorkbenchInner({
             totalEditsCount={edits.length}
             filteredEdits={filteredEdits}
             stats={stats}
-            filterCategory={filterCategory}
-            filterStatus={filterStatus}
-            filterRuleName={filterRuleName}
-            activeEditId={effectiveActiveEditId}
             exportMode={exportMode}
             isExporting={isExporting}
             canUndo={canUndo}
@@ -1101,17 +1064,11 @@ function DocumentWorkbenchInner({
             canRedo={canRedo}
             redoLabel={redoLabel}
             onRedoLastAction={onRedoLastAction}
-            onChangeFilterCategory={(category) => dispatchWb({ type: 'SET_FILTER_CATEGORY', category })}
-            onChangeFilterStatus={(status) => dispatchWb({ type: 'SET_FILTER_STATUS', status })}
-            onChangeFilterRuleName={(ruleName) => dispatchWb({ type: 'SET_FILTER_RULE', ruleName })}
-            onSelectActiveEdit={handleSelectActiveEdit}
             onUpdateEditStatus={onUpdateEditStatus}
             onBulkUpdateStatus={onBulkUpdateStatus}
             onBulkUpdateByRule={onBulkUpdateByRule}
             onAddTermToGlossaryFromEdit={onAddTermToGlossaryFromEdit}
-            onSelectParagraph={handleSelectParagraphFromInspector}
             onExportDocx={onExportDocx}
-            onCollapse={() => dispatchWb({ type: 'SET_INSPECTOR_OPEN', open: false })}
           />
         )}
       </div>
